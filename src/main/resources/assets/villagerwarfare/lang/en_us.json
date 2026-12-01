@@ -1,0 +1,20 @@
+{
+  "itemGroup.villagerwarfare": "Villager Warfare",
+  "item.villagerwarfare.tactical_baton": "Tactical Command Baton",
+  "item.villagerwarfare.tactical_baton.desc": "Sneak + Right-Click: Cycle Faction | Right-Click Unit: Assign Faction",
+  "faction.villagerwarfare.neutral": "Neutral",
+  "faction.villagerwarfare.emerald": "Emerald Corps",
+  "faction.villagerwarfare.raider": "Raider Axis",
+  "faction.villagerwarfare.red": "Red Team",
+  "faction.villagerwarfare.blue": "Blue Team",
+  "message.villagerwarfare.faction_switched": "Active command faction: %s",
+  "message.villagerwarfare.unit_assigned": "Assigned %s to %s",
+  "death.attack.villagerwarfare.rapid_ballistic": "%1$s was shredded by gunfire",
+  "death.attack.villagerwarfare.rapid_ballistic.player": "%1$s was shredded by %2$s",
+  "death.attack.villagerwarfare.armor_piercing": "%1$s was pierced by an anti-materiel round",
+  "death.attack.villagerwarfare.armor_piercing.player": "%1$s was sniped by %2$s",
+  "death.attack.villagerwarfare.high_explosive_shell": "%1$s was obliterated by heavy artillery",
+  "death.attack.villagerwarfare.high_explosive_shell.player": "%1$s was shelled by %2$s",
+  "death.attack.villagerwarfare.guided_missile": "%1$s was struck by a guided missile",
+  "death.attack.villagerwarfare.guided_missile.player": "%1$s was blown up by %2$s's missile"
+}

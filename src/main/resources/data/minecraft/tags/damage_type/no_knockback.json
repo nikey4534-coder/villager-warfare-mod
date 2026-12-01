@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "villagerwarfare:rapid_ballistic",
+    "villagerwarfare:high_explosive_shell",
+    "villagerwarfare:guided_missile"
+  ]
+}

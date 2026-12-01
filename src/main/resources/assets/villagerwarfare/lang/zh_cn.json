@@ -1,0 +1,20 @@
+{
+  "itemGroup.villagerwarfare": "村民重装军武 (Villager Warfare)",
+  "item.villagerwarfare.tactical_baton": "战术指挥棒",
+  "item.villagerwarfare.tactical_baton.desc": "潜行+右键空气：切换执勤阵营 | 右键单位：划归当前阵营",
+  "faction.villagerwarfare.neutral": "中立",
+  "faction.villagerwarfare.emerald": "绿宝石军团",
+  "faction.villagerwarfare.raider": "灾厄武装",
+  "faction.villagerwarfare.red": "红方演习队",
+  "faction.villagerwarfare.blue": "蓝方演习队",
+  "message.villagerwarfare.faction_switched": "当前指挥阵营已切换为：%s",
+  "message.villagerwarfare.unit_assigned": "已将 %s 编入 %s",
+  "death.attack.villagerwarfare.rapid_ballistic": "%1$s 被密集弹雨撕碎了",
+  "death.attack.villagerwarfare.rapid_ballistic.player": "%1$s 被 %2$s 的密集火力射杀",
+  "death.attack.villagerwarfare.armor_piercing": "%1$s 被反器材穿甲弹贯穿了",
+  "death.attack.villagerwarfare.armor_piercing.player": "%1$s 被 %2$s 一枪穿云狙杀",
+  "death.attack.villagerwarfare.high_explosive_shell": "%1$s 被重型高爆炮弹轰飞了",
+  "death.attack.villagerwarfare.high_explosive_shell.player": "%1$s 被 %2$s 的重炮轰平",
+  "death.attack.villagerwarfare.guided_missile": "%1$s 被制导导弹精准命中",
+  "death.attack.villagerwarfare.guided_missile.player": "%1$s 被 %2$s 发射的导弹炸碎"
+}
