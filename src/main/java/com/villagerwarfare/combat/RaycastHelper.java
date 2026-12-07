@@ -199,18 +199,34 @@ public final class RaycastHelper {
                         0.12D
                 );
 
+                Vec3 shieldHit = ShieldFieldHelper.tryInterceptRay(
+                        level,
+                        shooter,
+                        muzzlePos,
+                        segmentStart,
+                        hit.hitPos(),
+                        currentDamage,
+                        stats
+                );
+                if (shieldHit != null) {
+                    finalTracerEnd = shieldHit;
+                    finalHitKind = HitKind.MISS;
+                    break;
+                }
+
                 finalTracerEnd = hit.hitPos();
                 finalHitKind = hit.kind();
 
                 if (hit.kind() == HitKind.ENTITY && hit.hitEntity() != null && hit.rootEntity() != null) {
                     hitRootIds.add(hit.rootEntity().getId());
                     DamageSource source = ModDamageTypes.source(level, stats.damageType(), shooter, shooter);
-                    boolean hurt = hit.hitEntity().hurt(source, currentDamage);
+                    float appliedDamage = currentDamage * stats.damageProfile().computeMultiplier(hit.rootEntity());
+                    boolean hurt = hit.hitEntity().hurt(source, appliedDamage);
                     if (hurt && stats.knockbackStrength() > 0.0F) {
                         Vec3 horiz = new Vec3(shotDir.x, 0.0D, shotDir.z);
                         if (horiz.lengthSqr() > 1.0E-5D) {
                             Vec3 push = horiz.normalize().scale(stats.knockbackStrength());
-                            hit.rootEntity().push(push.x, stats.knockbackStrength() * 0.25D, push.z);
+                            ControlTenacityHelper.applyControlledImpulse(hit.rootEntity(), push.x, stats.knockbackStrength() * 0.25D, push.z);
                         }
                     }
 

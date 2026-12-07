@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "villagerwarfare:heavy_mech",
+    "minecraft:ravager",
+    "minecraft:warden",
+    "minecraft:wither",
+    "minecraft:ender_dragon"
+  ]
+}

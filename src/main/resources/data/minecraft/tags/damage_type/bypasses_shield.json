@@ -1,6 +1,8 @@
 {
   "replace": false,
   "values": [
-    "villagerwarfare:armor_piercing"
+    "villagerwarfare:armor_piercing",
+    "villagerwarfare:mech_pile_bunker",
+    "villagerwarfare:bleeding"
   ]
 }

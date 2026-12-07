@@ -177,6 +177,38 @@ public final class ModItems {
             )
     );
 
+    public static final DeferredItem<MechWeaponItem> MECH_ARM_CHAINFIST = ITEMS.register(
+            "mech_arm_chainfist",
+            () -> new MechWeaponItem(
+                    MechWeaponKind.ARM_CHAINFIST,
+                    new Item.Properties().stacksTo(1).rarity(Rarity.RARE)
+            )
+    );
+
+    public static final DeferredItem<MechWeaponItem> MECH_ARM_SEISMIC_HAMMER = ITEMS.register(
+            "mech_arm_seismic_hammer",
+            () -> new MechWeaponItem(
+                    MechWeaponKind.ARM_SEISMIC_HAMMER,
+                    new Item.Properties().stacksTo(1).rarity(Rarity.RARE)
+            )
+    );
+
+    public static final DeferredItem<MechWeaponItem> MECH_ARM_PILE_BUNKER = ITEMS.register(
+            "mech_arm_pile_bunker",
+            () -> new MechWeaponItem(
+                    MechWeaponKind.ARM_PILE_BUNKER,
+                    new Item.Properties().stacksTo(1).rarity(Rarity.RARE)
+            )
+    );
+
+    public static final DeferredItem<MechWeaponItem> MECH_SHOULDER_SHIELD_GENERATOR = ITEMS.register(
+            "mech_shoulder_shield_generator",
+            () -> new MechWeaponItem(
+                    MechWeaponKind.SHOULDER_SHIELD_GENERATOR,
+                    new Item.Properties().stacksTo(1).durability(MechWeaponItem.SHIELD_MAX_BATTERY).rarity(Rarity.EPIC)
+            )
+    );
+
     private ModItems() {
     }
 }

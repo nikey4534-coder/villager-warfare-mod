@@ -2,6 +2,7 @@ package com.villagerwarfare.entity.infantry;
 
 import com.villagerwarfare.ai.FactionNearestTargetGoal;
 import com.villagerwarfare.combat.CombatFacingGuard;
+import com.villagerwarfare.combat.ControlTenacityHelper;
 import com.villagerwarfare.combat.RaycastHelper;
 import com.villagerwarfare.entity.common.Faction;
 import com.villagerwarfare.entity.common.IFactionUnit;
@@ -124,7 +125,11 @@ public class ShieldVillagerEntity extends PathfinderMob implements GeoEntity, IF
         this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 8.0F));
         this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
 
-        this.targetSelector.addGoal(1, new FactionNearestTargetGoal(this, 36.0D));
+        this.targetSelector.addGoal(1, new FactionNearestTargetGoal(
+                this,
+                36.0D,
+                FactionNearestTargetGoal.TargetPreference.LIGHT_INFANTRY
+        ));
     }
 
     @Override
@@ -405,8 +410,7 @@ public class ShieldVillagerEntity extends PathfinderMob implements GeoEntity, IF
             Vec3 horiz = new Vec3(pushDir.x, 0.0D, pushDir.z);
             if (horiz.lengthSqr() > 1.0E-4D) {
                 horiz = horiz.normalize();
-                target.push(horiz.x * 0.88D, 0.36D, horiz.z * 0.88D);
-                target.hurtMarked = true;
+                ControlTenacityHelper.applyControlledImpulse(target, horiz.x * 0.88D, 0.36D, horiz.z * 0.88D);
             }
         }
 

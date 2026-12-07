@@ -2,6 +2,7 @@ package com.villagerwarfare.entity.projectile;
 
 import com.villagerwarfare.combat.CustomExplosion;
 import com.villagerwarfare.combat.RaycastHelper;
+import com.villagerwarfare.combat.ShieldFieldHelper;
 import com.villagerwarfare.config.ModServerConfig;
 import com.villagerwarfare.registry.ModEntities;
 import com.villagerwarfare.registry.ModParticles;
@@ -41,6 +42,7 @@ public class GuidedMissileEntity extends Projectile {
     private int boostTicks = 8;
     private int targetEntityId = -1;
     private Vec3 lastKnownTargetPos = Vec3.ZERO;
+    private Vec3 spawnPos = Vec3.ZERO;
 
     public GuidedMissileEntity(EntityType<? extends GuidedMissileEntity> entityType, Level level) {
         super(entityType, level);
@@ -62,6 +64,7 @@ public class GuidedMissileEntity extends Projectile {
         this.entityData.set(DATA_COLOR, stats.tracerColorRgb());
         this.entityData.set(DATA_GUIDING, false);
         this.setPos(launchPos.x, launchPos.y, launchPos.z);
+        this.spawnPos = launchPos;
 
         Vec3 dir = initialDir.lengthSqr() > 1.0E-5D ? initialDir.normalize() : new Vec3(0.0D, 1.0D, 0.0D);
         this.setDeltaMovement(dir.scale(INITIAL_BOOST_SPEED));
@@ -108,6 +111,9 @@ public class GuidedMissileEntity extends Projectile {
         Vec3 nextPos = pos.add(vel);
 
         if (!this.level().isClientSide && this.level() instanceof ServerLevel serverLevel) {
+            if (this.spawnPos.lengthSqr() < 1.0E-5D) {
+                this.spawnPos = pos;
+            }
             RaycastHelper.RayHitResult hit = RaycastHelper.raycastStep(
                     serverLevel,
                     pos,
@@ -116,6 +122,20 @@ public class GuidedMissileEntity extends Projectile {
                     null,
                     0.22D
             );
+            Vec3 checkEnd = hit.kind() != RaycastHelper.HitKind.MISS ? hit.hitPos() : nextPos;
+            if (ShieldFieldHelper.tryInterceptProjectile(
+                    serverLevel,
+                    this,
+                    this.getOwner(),
+                    this.spawnPos,
+                    pos,
+                    checkEnd,
+                    this.stats.damage(),
+                    this.stats
+            ) != null) {
+                this.discard();
+                return;
+            }
             if (hit.kind() == RaycastHelper.HitKind.ENTITY && hit.hitEntity() != null && hit.rootEntity() != null) {
                 this.onHitEntity(serverLevel, hit);
                 this.discard();
@@ -193,6 +213,7 @@ public class GuidedMissileEntity extends Projectile {
             return;
         }
         float directDmg = (float) (this.stats.damage() * ModServerConfig.GLOBAL_DAMAGE_MULTIPLIER.get());
+        directDmg *= this.stats.damageProfile().computeMultiplier(hit.rootEntity());
         DamageSource source = com.villagerwarfare.registry.ModDamageTypes.source(
                 serverLevel,
                 this.stats.damageType(),
@@ -216,7 +237,8 @@ public class GuidedMissileEntity extends Projectile {
                 this.stats.damage(),
                 this.stats.knockbackStrength(),
                 this.stats.damageType(),
-                excludedRootId
+                excludedRootId,
+                this.stats.damageProfile()
         );
     }
 
@@ -270,6 +292,9 @@ public class GuidedMissileEntity extends Projectile {
         compound.putDouble("TargetY", this.lastKnownTargetPos.y);
         compound.putDouble("TargetZ", this.lastKnownTargetPos.z);
         compound.putBoolean("Guiding", this.isGuiding());
+        compound.putDouble("SpawnX", this.spawnPos.x);
+        compound.putDouble("SpawnY", this.spawnPos.y);
+        compound.putDouble("SpawnZ", this.spawnPos.z);
     }
 
     @Override
@@ -291,6 +316,13 @@ public class GuidedMissileEntity extends Projectile {
         }
         if (compound.contains("Guiding")) {
             this.entityData.set(DATA_GUIDING, compound.getBoolean("Guiding"));
+        }
+        if (compound.contains("SpawnX")) {
+            this.spawnPos = new Vec3(
+                    compound.getDouble("SpawnX"),
+                    compound.getDouble("SpawnY"),
+                    compound.getDouble("SpawnZ")
+            );
         }
     }
 }

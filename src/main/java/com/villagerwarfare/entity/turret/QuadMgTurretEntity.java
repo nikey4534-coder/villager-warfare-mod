@@ -3,6 +3,8 @@ package com.villagerwarfare.entity.turret;
 import com.villagerwarfare.ai.TurretAimController;
 import com.villagerwarfare.combat.MachineDestructionHelper;
 import com.villagerwarfare.combat.RaycastHelper;
+import com.villagerwarfare.combat.UnitTag;
+import com.villagerwarfare.combat.UnitTagHelper;
 import com.villagerwarfare.entity.common.Faction;
 import com.villagerwarfare.entity.common.IFactionUnit;
 import com.villagerwarfare.entity.projectile.ShellStats;
@@ -257,9 +259,37 @@ public class QuadMgTurretEntity extends Mob implements GeoEntity, IFactionUnit {
     private LivingEntity findBestTarget() {
         AABB box = this.getBoundingBox().inflate(MAX_DETECTION_RANGE, 24.0D, MAX_DETECTION_RANGE);
         List<LivingEntity> candidates = this.level().getEntitiesOfClass(LivingEntity.class, box, this::isValidTarget);
-        return candidates.stream()
-                .min(Comparator.comparingDouble(this::distanceToTurretEdgeSqr))
-                .orElse(null);
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        LivingEntity current = this.getTarget();
+        LivingEntity best = null;
+        double bestScore = -Double.MAX_VALUE;
+        for (LivingEntity c : candidates) {
+            double dist = Math.sqrt(this.distanceToTurretEdgeSqr(c));
+            double score = 50.0D - dist * 1.2D;
+            if (UnitTagHelper.isAir(c)) {
+                score += 65.0D;
+            }
+            if (UnitTagHelper.isLight(c)) {
+                score += 55.0D;
+            } else if (UnitTagHelper.hasTag(c, UnitTag.INFANTRY)) {
+                score += 35.0D;
+            }
+            if (UnitTagHelper.isStructure(c)) {
+                score -= 200.0D;
+            } else if (UnitTagHelper.hasTag(c, UnitTag.ARMORED)) {
+                score -= 25.0D;
+            }
+            if (c == current) {
+                score += 10.0D;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = c;
+            }
+        }
+        return best;
     }
 
     private boolean isValidTarget(LivingEntity candidate) {

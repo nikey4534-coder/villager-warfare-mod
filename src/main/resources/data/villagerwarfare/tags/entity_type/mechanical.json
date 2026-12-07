@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "villagerwarfare:quad_mg_turret",
+    "villagerwarfare:cannon_turret",
+    "villagerwarfare:heavy_mech",
+    "minecraft:iron_golem"
+  ]
+}

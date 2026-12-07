@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "villagerwarfare:quad_mg_turret",
+    "villagerwarfare:cannon_turret",
+    "minecraft:shulker"
+  ]
+}

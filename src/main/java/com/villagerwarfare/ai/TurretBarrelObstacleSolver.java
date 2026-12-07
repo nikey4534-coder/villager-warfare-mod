@@ -1,5 +1,6 @@
 package com.villagerwarfare.ai;
 
+import com.villagerwarfare.combat.ControlTenacityHelper;
 import com.villagerwarfare.entity.common.BarrelPartEntity;
 import com.villagerwarfare.entity.common.IFactionUnit;
 import java.util.List;
@@ -237,8 +238,7 @@ public final class TurretBarrelObstacleSolver {
                 Vec3 horizOut = new Vec3(out.x, 0.0D, out.z);
                 Vec3 outDir = horizOut.lengthSqr() > 1.0E-4D ? horizOut.normalize() : Vec3.ZERO;
                 Vec3 impulse = sweepDir.scale(0.16D).add(outDir.scale(0.08D));
-                entity.push(impulse.x, 0.04D, impulse.z);
-                entity.hurtMarked = true;
+                ControlTenacityHelper.applyControlledImpulse(entity, impulse.x, 0.04D, impulse.z);
             }
         }
     }

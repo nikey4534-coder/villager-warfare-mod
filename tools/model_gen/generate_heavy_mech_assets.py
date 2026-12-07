@@ -1,9 +1,10 @@
 """Generates GeckoLib 4 model, animations, 1024x1024 matte texture, and emissive glowmask
 for the modular Heavy Iron Golem Mech ([重] 重装铁傀儡 / heavy_mech).
 
-Includes symmetric left/right arm bare fists and 3 modular arm weapons (Gatling, Heavy Shotgun,
-Precision Burst Rifle) plus 3 left-shoulder weapons (6-Tube Missile Pod, Heavy Howitzer,
-Anti-Materiel Rail Cannon) and bare shoulder hardpoint cover.
+Includes symmetric left/right arm bare fists, 3 modular ranged arm weapons (Gatling, Heavy Shotgun,
+Precision Burst Rifle), 3 modular melee arm weapons (Heavy Chainfist, Siege Seismic Hammer,
+Hydraulic Pile Bunker), plus 4 left-shoulder modules (6-Tube Missile Pod, Heavy Howitzer,
+Anti-Materiel Rail Cannon, Team Shield Generator) and bare shoulder hardpoint cover.
 
 Run from repo root:
     python tools/model_gen/generate_heavy_mech_assets.py
@@ -107,6 +108,17 @@ def add_arm_module_bones(model: GeoModelBuilder, side: str, is_left: bool) -> No
     model.add_bone(f"{side}_gatling_barrels", [cx, 24.5, -14.0], parent=f"{side}_gatling")
     model.add_bone(f"{side}_shotgun", [cx, 24.5, -6.0], parent=f"{side}_weapon_gimbal")
     model.add_bone(f"{side}_burst_rifle", [cx, 24.5, -6.0], parent=f"{side}_weapon_gimbal")
+
+    model.add_bone(f"{side}_chainfist", [cx, 23.0, 0.0], parent=arm_bone)
+    bar_x = cx + sign * 4.1
+    model.add_bone(f"{side}_chainfist_blade", [bar_x, 17.7, -10.0], parent=f"{side}_chainfist")
+    model.add_bone(f"{side}_chain_teeth_top", [bar_x, 20.8, -14.0], parent=f"{side}_chainfist_blade")
+    model.add_bone(f"{side}_chain_teeth_bot", [bar_x, 14.4, -14.0], parent=f"{side}_chainfist_blade")
+    model.add_bone(f"{side}_chainfist_sprocket_front", [bar_x, 17.7, -26.5], parent=f"{side}_chainfist_blade")
+    model.add_bone(f"{side}_chainfist_sprocket_rear", [bar_x, 17.7, -3.5], parent=f"{side}_chainfist_blade")
+    model.add_bone(f"{side}_seismic_hammer", [cx, 23.0, 0.0], parent=arm_bone)
+    model.add_bone(f"{side}_pile_bunker", [cx, 23.0, 0.0], parent=arm_bone)
+    model.add_bone(f"{side}_pile_bunker_spike", [cx, 17.5, -7.5], parent=f"{side}_pile_bunker")
 
     # Upper arm & armored shoulder pauldron (always visible)
     model.add_cube(arm_bone, origin=[sym_x(-18.0, 7.6, is_left), 30.8, -4.8], size=[7.6, 7.8, 9.6], painter=matte(ARMOR_SLATE))
@@ -219,6 +231,109 @@ def add_arm_module_bones(model: GeoModelBuilder, side: str, is_left: bool) -> No
         painter=matte(GUNMETAL_DARK),
         face_painters={"north": matte(BORE_BLACK, noise=1)},
     )
+
+    # =========================================================================
+    # Arm Melee 1: Forearm-Integrated Heavy Chainsword (~1.66 blocks long, cycling chain loop)
+    # =========================================================================
+    cf_bone = f"{side}_chainfist"
+    # Heavy armored gauntlet core
+    model.add_cube(cf_bone, origin=[sym_x(-17.8, 6.8, is_left), 14.5, -4.6], size=[6.8, 10.4, 9.2], painter=matte(ARMOR_SLATE))
+    # Massive outer forearm chainsaw engine housing spanning elbow-to-wrist
+    model.add_cube(
+        cf_bone,
+        origin=[bar_x - 1.9, 15.2, -9.5],
+        size=[3.8, 10.8, 16.3],
+        painter=matte(OLIVE_MAIN),
+        face_painters=sym_faces({"west": hazard(), "up": hazard()}, is_left),
+    )
+    model.add_cube(cf_bone, origin=[bar_x - 2.1, 20.0, -7.8], size=[4.2, 4.0, 11.4], painter=vented_metal())
+    # Rear twin exhaust pipes + glowing amber RPM core window
+    for ex_y in (20.2, 23.0):
+        model.add_cube(cf_bone, origin=[bar_x - 1.0, ex_y, 6.5], size=[2.0, 1.8, 2.5], painter=matte(GUNMETAL_DARK))
+    model.add_cube(
+        cf_bone,
+        origin=[bar_x + sign * 1.4 - (1.0 if not is_left else 0.0), 17.6, -5.2],
+        size=[1.0, 2.4, 4.4],
+        painter=matte(GUNMETAL_DARK),
+        face_painters=sym_faces({"west": optic_lens(GLOW_AMBER)}, is_left),
+    )
+
+    cfb_bone = f"{side}_chainfist_blade"
+    # 26.5-pixel (~1.66-block) heavy dual-rail steel guide bar extending >1 block past the fist
+    model.add_cube(cfb_bone, origin=[bar_x - 1.1, 15.4, -28.0], size=[2.2, 4.6, 26.5], painter=matte(GUNMETAL_LIGHT))
+    model.add_cube(cfb_bone, origin=[bar_x - 1.25, 16.9, -26.8], size=[2.5, 1.6, 23.6], painter=matte(GUNMETAL_DARK))
+    model.add_cube(
+        cfb_bone,
+        origin=[bar_x - 1.35, 19.6, -16.0],
+        size=[2.7, 1.4, 14.5],
+        painter=matte(OLIVE_DARK),
+        face_painters={"up": hazard(), "east": hazard(), "west": hazard()},
+    )
+    # Heated chain edge trim rails
+    model.add_cube(cfb_bone, origin=[bar_x - 0.55, 19.8, -26.5], size=[1.1, 0.8, 24.0], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
+    model.add_cube(cfb_bone, origin=[bar_x - 0.55, 14.7, -26.5], size=[1.1, 0.8, 24.0], painter=matte(GLOW_WARHEAD, noise=0, border=0, emissive=True))
+
+    # Real cycling chain teeth loops (6 teeth top + 6 teeth bottom, spaced every 3.6 px)
+    top_teeth_bone = f"{side}_chain_teeth_top"
+    bot_teeth_bone = f"{side}_chain_teeth_bot"
+    for i in range(6):
+        tz = -23.0 + i * 3.6
+        model.add_cube(
+            top_teeth_bone,
+            origin=[bar_x - 0.8, 20.0, tz],
+            size=[1.6, 1.5, 1.6],
+            painter=matte(GLOW_AMBER if i % 2 == 0 else GLOW_WARHEAD, noise=0, border=0, emissive=True),
+        )
+        bz = -26.6 + i * 3.6
+        model.add_cube(
+            bot_teeth_bone,
+            origin=[bar_x - 0.8, 13.9, bz],
+            size=[1.6, 1.5, 1.6],
+            painter=matte(GLOW_WARHEAD if i % 2 == 0 else GLOW_AMBER, noise=0, border=0, emissive=True),
+        )
+
+    # Spinning nose & drive sprockets (4-point toothed wheels rotating around X)
+    for sp_name, sp_z in ((f"{side}_chainfist_sprocket_front", -26.5), (f"{side}_chainfist_sprocket_rear", -3.5)):
+        model.add_cube(sp_name, origin=[bar_x - 1.35, 17.0, sp_z - 1.9], size=[2.7, 1.4, 3.8], painter=matte(GUNMETAL))
+        model.add_cube(sp_name, origin=[bar_x - 1.35, 15.8, sp_z - 0.7], size=[2.7, 3.8, 1.4], painter=matte(GUNMETAL_LIGHT))
+        model.add_cube(sp_name, origin=[bar_x - 1.45, 17.1, sp_z - 2.1], size=[2.9, 1.2, 0.7], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
+        model.add_cube(sp_name, origin=[bar_x - 1.45, 17.1, sp_z + 1.4], size=[2.9, 1.2, 0.7], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
+
+    # =========================================================================
+    # Arm Melee 2: Siege Seismic Hammer (massive structural kinetic maul)
+    # =========================================================================
+    sh_bone = f"{side}_seismic_hammer"
+    model.add_cube(sh_bone, origin=[sym_x(-17.4, 6.0, is_left), 15.0, -4.0], size=[6.0, 9.8, 8.0], painter=matte(ARMOR_SLATE))
+    model.add_cube(sh_bone, origin=[cx - 1.6, 5.2, -2.0], size=[3.2, 12.2, 4.0], painter=matte(GUNMETAL_DARK))
+    model.add_cube(
+        sh_bone,
+        origin=[cx - 4.0, 1.2, -9.8],
+        size=[8.0, 7.6, 16.4],
+        painter=matte(OLIVE_MAIN),
+        face_painters={"east": hazard(), "west": hazard(), "north": hazard()},
+    )
+    model.add_cube(sh_bone, origin=[cx - 4.3, 2.2, -10.6], size=[8.6, 5.6, 2.0], painter=matte(GUNMETAL_LIGHT))
+    model.add_cube(sh_bone, origin=[cx - 3.6, 2.5, 5.4], size=[7.2, 5.0, 2.2], painter=matte(GUNMETAL_DARK))
+    model.add_cube(sh_bone, origin=[cx - 4.2, 4.2, -5.2], size=[8.4, 1.4, 7.8], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
+
+    # =========================================================================
+    # Arm Melee 3: Hydraulic Pile Bunker (armor- & shield-piercing AP spike)
+    # =========================================================================
+    pb_bone = f"{side}_pile_bunker"
+    model.add_cube(pb_bone, origin=[sym_x(-17.8, 6.8, is_left), 15.2, -4.6], size=[6.8, 9.6, 9.2], painter=matte(ARMOR_SLATE))
+    model.add_cube(pb_bone, origin=[cx - 3.0, 15.0, -9.6], size=[6.0, 6.4, 15.2], painter=matte(GUNMETAL_DARK))
+    model.add_cube(pb_bone, origin=[cx - 3.4, 19.6, -8.2], size=[6.8, 2.2, 11.4], painter=matte(OLIVE_MAIN))
+    model.add_cube(pb_bone, origin=[cx - 1.6, 13.8, -6.0], size=[3.2, 1.8, 9.0], painter=matte(BRASS, noise=3))
+    model.add_cube(
+        pb_bone,
+        origin=[sym_x(-18.6, 1.4, is_left), 17.5, -6.5],
+        size=[1.4, 2.0, 4.4],
+        painter=matte(GUNMETAL_DARK),
+        face_painters={"north": optic_lens(GLOW_CYAN_BLUE)},
+    )
+    pbs_bone = f"{side}_pile_bunker_spike"
+    model.add_cube(pbs_bone, origin=[cx - 1.45, 16.4, -22.5], size=[2.9, 2.9, 14.5], painter=matte(GUNMETAL_LIGHT))
+    model.add_cube(pbs_bone, origin=[cx - 0.85, 17.0, -25.5], size=[1.7, 1.7, 3.6], painter=matte(GLOW_CYAN_BLUE, noise=0, border=0, emissive=True))
 
 
 def add_ammo_feed(model: GeoModelBuilder, bone_name: str, is_left: bool) -> None:
@@ -453,6 +568,26 @@ def generate_heavy_mech() -> None:
         painter=matte(GUNMETAL_DARK),
         face_painters={"north": matte(BORE_BLACK, noise=1)},
     )
+
+    # --- Shoulder Weapon 4: Team Shield Generator (3.0-block radius energy dome projector) ---
+    model.add_bone("shield_gen_mount", [11.5, 39.2, 0.5], parent="torso")
+    model.add_bone("shield_gen_core", [11.5, 44.0, 0.5], parent="shield_gen_mount")
+
+    model.add_cube(
+        "shield_gen_mount",
+        origin=[8.0, 39.2, -3.0],
+        size=[7.0, 2.2, 7.0],
+        painter=matte(GUNMETAL_DARK),
+        face_painters={"east": hazard(), "west": hazard(), "north": hazard()},
+    )
+    model.add_cube("shield_gen_mount", origin=[8.6, 41.2, -2.4], size=[5.8, 2.4, 5.8], painter=matte(OLIVE_MAIN))
+    for bx in (7.4, 14.2):
+        model.add_cube("shield_gen_mount", origin=[bx, 40.6, -1.5], size=[1.4, 3.8, 4.0], painter=matte(GUNMETAL_DARK))
+        model.add_cube("shield_gen_mount", origin=[bx + 0.25, 41.4, -0.7], size=[0.9, 2.2, 2.4], painter=matte(GLOW_CYAN_BLUE, noise=0, border=0, emissive=True))
+    model.add_cube("shield_gen_core", origin=[9.9, 43.2, -1.1], size=[3.2, 3.8, 3.2], painter=matte(GLOW_CORE, noise=0, border=0, emissive=True))
+    model.add_cube("shield_gen_core", origin=[8.5, 44.2, -0.2], size=[6.0, 1.4, 1.4], painter=matte(GUNMETAL_LIGHT))
+    model.add_cube("shield_gen_core", origin=[10.8, 44.2, -2.5], size=[1.4, 1.4, 6.0], painter=matte(GUNMETAL_LIGHT))
+    model.add_cube("shield_gen_core", origin=[10.2, 46.8, -0.8], size=[2.6, 1.2, 2.6], painter=matte(GLOW_CYAN_BLUE, noise=0, border=0, emissive=True))
 
     # =========================================================================
     # 7. SYMMETRIC LEFT & RIGHT ARMS (Bare Fist + Gatling + Heavy Shotgun + Burst Rifle)

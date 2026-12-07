@@ -86,7 +86,11 @@ public class ShotgunVillagerEntity extends PathfinderMob implements GeoEntity, I
         this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 8.0F));
         this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
 
-        this.targetSelector.addGoal(1, new FactionNearestTargetGoal(this, 32.0D));
+        this.targetSelector.addGoal(1, new FactionNearestTargetGoal(
+                this,
+                32.0D,
+                FactionNearestTargetGoal.TargetPreference.LIGHT_INFANTRY
+        ));
     }
 
     @Override

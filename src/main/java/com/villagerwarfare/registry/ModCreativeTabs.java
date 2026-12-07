@@ -36,6 +36,10 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.MECH_SHOULDER_MISSILE_POD.get());
                         output.accept(ModItems.MECH_SHOULDER_HOWITZER.get());
                         output.accept(ModItems.MECH_SHOULDER_ANTI_MATERIEL.get());
+                        output.accept(ModItems.MECH_ARM_CHAINFIST.get());
+                        output.accept(ModItems.MECH_ARM_SEISMIC_HAMMER.get());
+                        output.accept(ModItems.MECH_ARM_PILE_BUNKER.get());
+                        output.accept(ModItems.MECH_SHOULDER_SHIELD_GENERATOR.get());
                     })
                     .build()
     );

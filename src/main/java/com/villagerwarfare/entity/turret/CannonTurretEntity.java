@@ -2,8 +2,11 @@ package com.villagerwarfare.entity.turret;
 
 import com.villagerwarfare.ai.TurretAimController;
 import com.villagerwarfare.ai.TurretBarrelObstacleSolver;
+import com.villagerwarfare.combat.AoETargetingHelper;
 import com.villagerwarfare.combat.BallisticsMath;
 import com.villagerwarfare.combat.MachineDestructionHelper;
+import com.villagerwarfare.combat.UnitTag;
+import com.villagerwarfare.combat.UnitTagHelper;
 import com.villagerwarfare.entity.common.BarrelPartEntity;
 import com.villagerwarfare.entity.common.Faction;
 import com.villagerwarfare.entity.common.IFactionUnit;
@@ -47,7 +50,7 @@ import software.bernie.geckolib.util.GeckoLibUtil;
 
 /**
  * [塔] 重型炮塔：3×3×4 格重装甲固定工事，360° 独立炮塔与弹道仰角解算，
- * 射速严格 30 发/分钟（每 40 tick 一发），发射 3.5 格爆炸半径的高爆加农炮弹。
+ * 射速严格 30 发/分钟（每 40 tick 一发），发射 5.0 格爆炸半径的高爆加农炮弹。
  */
 public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
     private static final EntityDataAccessor<Integer> DATA_FACTION =
@@ -64,6 +67,7 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
 
     private static final double MIN_DETECTION_RANGE = 5.0D;
     private static final double MAX_DETECTION_RANGE = 48.0D;
+    private static final double SPLASH_SCORING_RADIUS = ShellStats.CANNON_TURRET_SHELL.explosionRadius();
     private static final double TRUNNION_Y_OFFSET = 2.5625D;       // 41/16 blocks matching barrel_pitch Y pivot
     private static final double TRUNNION_FORWARD_OFFSET = 0.8125D; // 13/16 blocks matching mantlet trunnion
     private static final double BARREL_FROM_TRUNNION = 3.0625D;    // 49/16 blocks (total reach 3.875, 2.375 outside 3x3 base)
@@ -194,18 +198,17 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
         }
 
         LivingEntity currentTarget = this.getTarget();
-        if (currentTarget != null && !this.isValidTarget(currentTarget)) {
+        if (currentTarget != null && !this.isQualifiedCombatTarget(currentTarget)) {
             this.setTarget(null);
             currentTarget = null;
+            this.scanCooldown = 0;
         }
 
         if (this.scanCooldown-- <= 0) {
             this.scanCooldown = 6;
             LivingEntity scanned = this.findBestTarget();
-            if (scanned != null) {
-                this.setTarget(scanned);
-                currentTarget = scanned;
-            }
+            this.setTarget(scanned);
+            currentTarget = scanned;
         }
 
         float prevYaw = this.aimController.getCurrentYaw();
@@ -410,15 +413,75 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
 
     @Nullable
     private LivingEntity findBestTarget() {
-        AABB box = this.getBoundingBox().inflate(MAX_DETECTION_RANGE, 32.0D, MAX_DETECTION_RANGE);
-        List<LivingEntity> candidates = this.level().getEntitiesOfClass(LivingEntity.class, box, this::isValidTarget);
-        return candidates.stream()
-                .min(Comparator.comparingDouble(this::distanceToTurretEdgeSqr))
-                .orElse(null);
+        Faction myFaction = this.getFaction();
+        double neighborPadding = Math.max(AoETargetingHelper.NON_HEAVY_CLUSTER_RADIUS, SPLASH_SCORING_RADIUS);
+        AABB box = this.getBoundingBox().inflate(
+                MAX_DETECTION_RANGE + neighborPadding,
+                32.0D + AoETargetingHelper.NON_HEAVY_CLUSTER_RADIUS,
+                MAX_DETECTION_RANGE + neighborPadding
+        );
+        List<LivingEntity> allHostileGround = this.level().getEntitiesOfClass(
+                LivingEntity.class,
+                box,
+                e -> AoETargetingHelper.isCountableHostileUnit(this, myFaction, e, true)
+        );
+        if (allHostileGround.isEmpty()) {
+            return null;
+        }
+        LivingEntity current = this.getTarget();
+        LivingEntity best = null;
+        double bestScore = -Double.MAX_VALUE;
+        for (LivingEntity c : allHostileGround) {
+            double distSqr = this.distanceToTurretEdgeSqr(c);
+            if (distSqr < MIN_DETECTION_RANGE * MIN_DETECTION_RANGE
+                    || distSqr > MAX_DETECTION_RANGE * MAX_DETECTION_RANGE
+                    || !this.hasLineOfSight(c)) {
+                continue;
+            }
+            int denseClusterCount = AoETargetingHelper.countHostileUnitsInRadius(
+                    c,
+                    allHostileGround,
+                    AoETargetingHelper.NON_HEAVY_CLUSTER_RADIUS_SQR
+            );
+            if (!AoETargetingHelper.isQualifiedAoETarget(c, denseClusterCount)) {
+                continue;
+            }
+            double dist = Math.sqrt(distSqr);
+            int splashNeighbors = Math.max(
+                    0,
+                    AoETargetingHelper.countHostileUnitsInRadius(
+                            c,
+                            allHostileGround,
+                            SPLASH_SCORING_RADIUS * SPLASH_SCORING_RADIUS
+                    ) - 1
+            );
+            int denseNeighbors = Math.max(0, denseClusterCount - 1);
+            double score = 60.0D - dist * 0.9D + splashNeighbors * 18.0D + denseNeighbors * 8.0D;
+            if (UnitTagHelper.isStructure(c)) {
+                score += 85.0D;
+            } else if (UnitTagHelper.hasTag(c, UnitTag.MASSIVE)) {
+                score += 80.0D;
+            } else if (UnitTagHelper.hasTag(c, UnitTag.ARMORED)) {
+                score += 65.0D;
+            }
+            if (c == current) {
+                score += 10.0D;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    private boolean isQualifiedCombatTarget(LivingEntity candidate) {
+        return this.isValidTarget(candidate)
+                && AoETargetingHelper.isQualifiedAoETarget(this.level(), this, this.getFaction(), candidate, true);
     }
 
     private boolean isValidTarget(LivingEntity candidate) {
-        if (candidate == this || !candidate.isAlive() || candidate.isSpectator()) {
+        if (candidate == this || !candidate.isAlive() || candidate.isSpectator() || UnitTagHelper.isAir(candidate)) {
             return false;
         }
         double distSqr = this.distanceToTurretEdgeSqr(candidate);

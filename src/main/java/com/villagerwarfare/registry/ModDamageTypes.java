@@ -15,6 +15,10 @@ public final class ModDamageTypes {
     public static final ResourceKey<DamageType> ARMOR_PIERCING = key("armor_piercing");
     public static final ResourceKey<DamageType> HIGH_EXPLOSIVE_SHELL = key("high_explosive_shell");
     public static final ResourceKey<DamageType> GUIDED_MISSILE = key("guided_missile");
+    public static final ResourceKey<DamageType> MECH_CHAINSAW = key("mech_chainsaw");
+    public static final ResourceKey<DamageType> SEISMIC_SLAM = key("seismic_slam");
+    public static final ResourceKey<DamageType> MECH_PILE_BUNKER = key("mech_pile_bunker");
+    public static final ResourceKey<DamageType> BLEEDING = key("bleeding");
 
     private static ResourceKey<DamageType> key(String name) {
         return ResourceKey.create(Registries.DAMAGE_TYPE, VillagerWarfareMod.id(name));

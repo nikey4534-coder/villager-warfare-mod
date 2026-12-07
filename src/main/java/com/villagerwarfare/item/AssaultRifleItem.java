@@ -1,6 +1,7 @@
 package com.villagerwarfare.item;
 
 import com.villagerwarfare.combat.RaycastHelper;
+import com.villagerwarfare.combat.WeaponTooltipHelper;
 import com.villagerwarfare.entity.projectile.ShellStats;
 import com.villagerwarfare.item.attachment.AttachmentType;
 import com.villagerwarfare.item.attachment.OpticStyle;
@@ -584,6 +585,7 @@ public class AssaultRifleItem extends Item implements IFirearmItem, IModifiableW
                         magazine.isEmpty() ? Component.translatable("tooltip.villagerwarfare.slot_empty") : magazine.getHoverName()
                 ).withStyle(magazine.isEmpty() ? ChatFormatting.DARK_GRAY : ChatFormatting.GREEN)
         );
+        WeaponTooltipHelper.appendWeaponDamageTooltips(tooltipComponents, ShellStats.ASSAULT_RIFLE_ADS.damageProfile());
         tooltipComponents.add(Component.translatable("tooltip.villagerwarfare.press_e_modify").withStyle(ChatFormatting.YELLOW));
     }
 }

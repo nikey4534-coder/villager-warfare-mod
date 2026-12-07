@@ -101,9 +101,9 @@ public class MechModScreen extends AbstractContainerScreen<MechModMenu> {
     }
 
     private void renderLoadoutInfo(GuiGraphics gui, HeavyMechEntity mech, int textX, int textY) {
-        this.renderSlotReadout(gui, mech.getRightArmWeapon(), true, textX, textY);
-        this.renderSlotReadout(gui, mech.getLeftArmWeapon(), true, textX, textY + 28);
-        this.renderSlotReadout(gui, mech.getShoulderWeapon(), false, textX, textY + 56);
+        this.renderSlotReadout(gui, mech, mech.getRightArmWeapon(), true, textX, textY);
+        this.renderSlotReadout(gui, mech, mech.getLeftArmWeapon(), true, textX, textY + 28);
+        this.renderSlotReadout(gui, mech, mech.getShoulderWeapon(), false, textX, textY + 56);
 
         // Divider + melee availability banner
         gui.fill(textX, textY + 83, textX + 90, textY + 84, COL_BORDER_INNER);
@@ -114,7 +114,7 @@ public class MechModScreen extends AbstractContainerScreen<MechModMenu> {
         gui.drawString(this.font, meleeText, textX, textY + 88, meleeOk ? COL_ACCENT : COL_WARN, false);
     }
 
-    private void renderSlotReadout(GuiGraphics gui, MechWeaponKind kind, boolean armSlot, int textX, int y) {
+    private void renderSlotReadout(GuiGraphics gui, HeavyMechEntity mech, MechWeaponKind kind, boolean armSlot, int textX, int y) {
         if (kind == MechWeaponKind.NONE) {
             Component emptyLabel = Component.translatable(armSlot
                     ? "screen.villagerwarfare.mech_slot_bare_fist"
@@ -123,7 +123,16 @@ public class MechModScreen extends AbstractContainerScreen<MechModMenu> {
             return;
         }
         gui.drawString(this.font, Component.translatable(kind.shortNameKey()), textX, y + 1, 0xE6F2FF, false);
-        gui.drawString(this.font, Component.translatable(kind.roleKey()), textX, y + 11, 0x76D8B4, false);
+        if (kind.isShieldGenerator()) {
+            int cur = mech.getShieldBattery();
+            int max = mech.getShieldMaxBattery();
+            Component batteryLine = cur > 0
+                    ? Component.translatable("screen.villagerwarfare.mech_shield_battery", cur, max)
+                    : Component.translatable("screen.villagerwarfare.mech_shield_empty");
+            gui.drawString(this.font, batteryLine, textX, y + 11, cur > 0 ? 0x5CE8FF : COL_WARN, false);
+        } else {
+            gui.drawString(this.font, Component.translatable(kind.roleKey()), textX, y + 11, 0x76D8B4, false);
+        }
     }
 
     private void renderLiveMechPreview(GuiGraphics gui, HeavyMechEntity mech, int boxX, int boxY) {

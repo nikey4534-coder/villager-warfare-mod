@@ -604,6 +604,113 @@ def generate_mech_shoulder_anti_materiel_icon() -> None:
     write_item_model("mech_shoulder_anti_materiel")
 
 
+def generate_mech_arm_chainfist_icon() -> None:
+    c = blank_canvas()
+    # Heavy gauntlet core & enlarged forearm chainsaw engine housing
+    fill_rect(c, 2, 10, 12, 22, ARMOR_SLATE)
+    fill_rect(c, 3, 9, 13, 17, OLIVE_MAIN)
+    for x in range(4, 12, 2):
+        put(c, x, 10, HAZARD_YELLOW)
+    fill_rect(c, 1, 12, 3, 15, GUNMETAL_DARK)
+    put(c, 10, 12, AMBER)
+    # Extended ~1.66x dual-rail steel guide bar & glowing cycling chain loop
+    fill_rect(c, 12, 12, 29, 17, GUNMETAL_LIGHT)
+    fill_rect(c, 13, 14, 28, 15, GUNMETAL_DARK)
+    for tx in range(12, 30, 2):
+        put(c, tx, 11, (255, 76, 44, 255))
+        put(c, tx + 1, 11, AMBER)
+        put(c, tx, 18, AMBER)
+        put(c, tx + 1, 18, (255, 76, 44, 255))
+    put(c, 30, 14, (255, 76, 44, 255))
+    put(c, 30, 15, AMBER)
+
+    finalize_icon_with_outline(c, TEX_ITEM / "mech_arm_chainfist.png")
+    write_item_model("mech_arm_chainfist")
+
+
+def generate_bleeding_effect_icon() -> None:
+    c = blank_canvas(18)
+    crimson: Color = (182, 16, 20, 255)
+    crimson_dark: Color = (118, 10, 14, 255)
+    crimson_bright: Color = (232, 48, 42, 255)
+    glint: Color = (255, 196, 190, 255)
+    # Symmetrical droplet silhouette centered in 18x18
+    for py in range(2, 16):
+        t = (py - 2) / 13.0
+        half_w = 0.6 + math.sin(min(1.0, t * 1.15) * math.pi * 0.68) * 4.4
+        if py >= 14:
+            half_w *= max(0.35, 1.0 - (py - 13) * 0.35)
+        for px in range(2, 16):
+            dx = (px + 0.5) - 9.0
+            if abs(dx) <= half_w:
+                if dx > half_w - 1.3 or py >= 14:
+                    c[py][px] = crimson_dark
+                elif dx < -1.1 and 7 <= py <= 11:
+                    c[py][px] = crimson_bright
+                else:
+                    c[py][px] = crimson
+    put(c, 7, 8, glint)
+    put(c, 7, 9, glint)
+    effect_dir = ASSETS / "textures" / "mob_effect"
+    effect_dir.mkdir(parents=True, exist_ok=True)
+    finalize_icon_with_outline(c, effect_dir / "bleeding.png", size=18)
+
+
+def generate_mech_arm_seismic_hammer_icon() -> None:
+    c = blank_canvas()
+    # Diagonal heavy steel shaft
+    draw_segment(c, 5.5, 26.5, 19.5, 12.5, 1.5, GUNMETAL_DARK)
+    draw_segment(c, 6.0, 26.0, 19.0, 13.0, 0.7, GUNMETAL)
+    # Massive seismic maul head + hazard trim + glowing kinetic coil
+    fill_rect(c, 13, 5, 26, 17, OLIVE_MAIN)
+    fill_rect(c, 14, 6, 25, 15, ARMOR_SLATE)
+    fill_rect(c, 24, 5, 27, 17, GUNMETAL_LIGHT)
+    fill_rect(c, 12, 6, 14, 16, GUNMETAL_DARK)
+    for hx in range(15, 24, 2):
+        put(c, hx, 6, HAZARD_YELLOW)
+    fill_rect(c, 16, 10, 23, 12, AMBER)
+    put(c, 19, 11, GLOW_CORE)
+
+    finalize_icon_with_outline(c, TEX_ITEM / "mech_arm_seismic_hammer.png")
+    write_item_model("mech_arm_seismic_hammer")
+
+
+def generate_mech_arm_pile_bunker_icon() -> None:
+    c = blank_canvas()
+    # Pneumatic pile-driver housing + brass pressure coils
+    fill_rect(c, 3, 11, 16, 20, GUNMETAL_DARK)
+    fill_rect(c, 4, 12, 15, 16, OLIVE_MAIN)
+    fill_rect(c, 6, 19, 14, 21, BRASS)
+    fill_rect(c, 12, 13, 14, 14, CYAN_TRACER)
+    # Long protruding tungsten armor-piercing stake
+    fill_rect(c, 16, 14, 26, 17, GUNMETAL_LIGHT)
+    fill_rect(c, 26, 15, 29, 16, CYAN_TRACER)
+    put(c, 29, 15, GLOW_CORE)
+
+    finalize_icon_with_outline(c, TEX_ITEM / "mech_arm_pile_bunker.png")
+    write_item_model("mech_arm_pile_bunker")
+
+
+def generate_mech_shoulder_shield_generator_icon() -> None:
+    c = blank_canvas()
+    # Armored emitter base & side redstone battery cells
+    fill_rect(c, 7, 21, 24, 25, GUNMETAL_DARK)
+    fill_rect(c, 9, 18, 22, 21, OLIVE_MAIN)
+    for hx in range(8, 24, 2):
+        put(c, hx, 22, HAZARD_YELLOW)
+    fill_rect(c, 6, 16, 9, 21, CYAN_TRACER)
+    fill_rect(c, 22, 16, 25, 21, CYAN_TRACER)
+    # Glowing hemispherical energy dome arcs above emitter
+    fill_rect(c, 13, 11, 18, 17, CYAN_TRACER)
+    fill_rect(c, 14, 12, 17, 16, GLOW_CORE)
+    draw_segment(c, 7.0, 15.0, 12.0, 7.5, 1.0, CYAN_TRACER)
+    draw_segment(c, 12.0, 7.5, 19.0, 7.5, 1.0, GLOW_CORE)
+    draw_segment(c, 19.0, 7.5, 24.0, 15.0, 1.0, CYAN_TRACER)
+
+    finalize_icon_with_outline(c, TEX_ITEM / "mech_shoulder_shield_generator.png")
+    write_item_model("mech_shoulder_shield_generator")
+
+
 def main() -> None:
     TEX_ITEM.mkdir(parents=True, exist_ok=True)
     generate_quad_mg_turret_icon()
@@ -621,7 +728,12 @@ def main() -> None:
     generate_mech_shoulder_missile_pod_icon()
     generate_mech_shoulder_howitzer_icon()
     generate_mech_shoulder_anti_materiel_icon()
-    print("Generated 15 custom 32x32 entity, tool, optic, and mech weapon icons and item models.")
+    generate_mech_arm_chainfist_icon()
+    generate_mech_arm_seismic_hammer_icon()
+    generate_mech_arm_pile_bunker_icon()
+    generate_mech_shoulder_shield_generator_icon()
+    generate_bleeding_effect_icon()
+    print("Generated 19 custom 32x32 item icons + bleeding mob effect icon.")
 
 
 if __name__ == "__main__":

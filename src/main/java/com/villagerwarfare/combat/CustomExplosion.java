@@ -49,6 +49,21 @@ public final class CustomExplosion {
             ResourceKey<DamageType> damageTypeKey,
             int excludedRootId
     ) {
+        explode(level, directSource, owner, center, radius, maxDamage, knockbackStrength, damageTypeKey, excludedRootId, null);
+    }
+
+    public static void explode(
+            ServerLevel level,
+            @Nullable Entity directSource,
+            @Nullable Entity owner,
+            Vec3 center,
+            float radius,
+            float maxDamage,
+            float knockbackStrength,
+            ResourceKey<DamageType> damageTypeKey,
+            int excludedRootId,
+            @Nullable WeaponDamageProfile damageProfile
+    ) {
         if (radius <= 0.0F) {
             return;
         }
@@ -75,6 +90,7 @@ public final class CustomExplosion {
         if (excludedRootId >= 0) {
             damagedRoots.add(excludedRootId);
         }
+        Set<Integer> drainedShieldMechs = new HashSet<>();
 
         for (Entity entity : entities) {
             Entity root = IFactionUnit.rootEntity(entity);
@@ -90,8 +106,14 @@ public final class CustomExplosion {
                 continue;
             }
             double factor = Math.max(0.25D, 1.0D - (dist / radius));
-            float damage = (float) (maxDamage * factor * damageScale);
-            if (damage <= 0.1F) {
+            float profileMult = damageProfile != null ? damageProfile.computeMultiplier(root) : 1.0F;
+            float damage = (float) (maxDamage * factor * damageScale * profileMult);
+            if (damage <= 0.01F) {
+                continue;
+            }
+            if (ShieldFieldHelper.tryInterceptExplosionVictim(
+                    level, owner, center, root, damage, damageTypeKey, damageProfile, drainedShieldMechs
+            )) {
                 continue;
             }
 
@@ -113,8 +135,7 @@ public final class CustomExplosion {
         Vec3 horiz = new Vec3(dir.x, 0.0D, dir.z);
         Vec3 pushDir = horiz.lengthSqr() > 1.0E-4D ? horiz.normalize() : Vec3.ZERO;
         double launch = knockbackStrength * (0.45D + 0.55D * factor);
-        root.push(pushDir.x * launch, Math.min(1.1D, 0.28D + launch * 0.55D), pushDir.z * launch);
-        root.hurtMarked = true;
+        ControlTenacityHelper.applyControlledImpulse(root, pushDir.x * launch, Math.min(1.1D, 0.28D + launch * 0.55D), pushDir.z * launch);
     }
 
     private CustomExplosion() {

@@ -5,6 +5,8 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.villagerwarfare.VillagerWarfareMod;
 import com.villagerwarfare.client.input.ClientInputHandler;
+import com.villagerwarfare.combat.UnitTag;
+import com.villagerwarfare.combat.UnitTagHelper;
 import com.villagerwarfare.item.AssaultRifleItem;
 import com.villagerwarfare.item.attachment.AttachmentType;
 import com.villagerwarfare.item.attachment.OpticStyle;
@@ -318,6 +320,11 @@ public final class DevTelemetrySnapshot {
                 obj.addProperty("health", round2(living.getHealth()));
                 obj.addProperty("maxHealth", round2(living.getMaxHealth()));
             }
+            JsonArray tagsArr = new JsonArray();
+            for (UnitTag tag : UnitTagHelper.getDisplayTags(e)) {
+                tagsArr.add(tag.id());
+            }
+            obj.add("tags", tagsArr);
             arr.add(obj);
         }
         return arr;

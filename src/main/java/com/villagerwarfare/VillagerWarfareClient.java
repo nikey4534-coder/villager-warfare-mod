@@ -17,6 +17,7 @@ import com.villagerwarfare.client.renderer.ShieldVillagerRenderer;
 import com.villagerwarfare.client.renderer.ShotgunVillagerRenderer;
 import com.villagerwarfare.client.screen.MechModScreen;
 import com.villagerwarfare.client.screen.WeaponModScreen;
+import com.villagerwarfare.client.tooltip.UnitTagTooltipHandler;
 import com.villagerwarfare.item.AssaultRifleItem;
 import com.villagerwarfare.network.S2CMachineDestructionPayload;
 import com.villagerwarfare.network.S2CTracerPayload;
@@ -69,6 +70,7 @@ public final class VillagerWarfareClient {
         NeoForge.EVENT_BUS.addListener(ClientInputHandler::onScreenKeyPressedPre);
         NeoForge.EVENT_BUS.addListener(FirearmCrosshairHud::onRenderGuiLayerPre);
         NeoForge.EVENT_BUS.addListener(FirearmCrosshairHud::onRenderGuiLayerPost);
+        NeoForge.EVENT_BUS.addListener(UnitTagTooltipHandler::onItemTooltip);
 
         if (!FMLEnvironment.production && !"false".equalsIgnoreCase(System.getProperty("villagerwarfare.devAgent", "true"))) {
             registerDevTestAgent();

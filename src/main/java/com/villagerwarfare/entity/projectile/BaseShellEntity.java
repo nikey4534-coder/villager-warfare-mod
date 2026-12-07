@@ -2,6 +2,7 @@ package com.villagerwarfare.entity.projectile;
 
 import com.villagerwarfare.combat.CustomExplosion;
 import com.villagerwarfare.combat.RaycastHelper;
+import com.villagerwarfare.combat.ShieldFieldHelper;
 import com.villagerwarfare.config.ModServerConfig;
 import com.villagerwarfare.registry.ModDamageTypes;
 import com.villagerwarfare.registry.ModEntities;
@@ -37,6 +38,7 @@ public class BaseShellEntity extends Projectile {
     private int remainingPierces = 0;
     private float currentDamage = 10.0F;
     private final Set<Integer> piercedRootIds = new HashSet<>();
+    private Vec3 spawnPos = Vec3.ZERO;
 
     public BaseShellEntity(EntityType<? extends BaseShellEntity> entityType, Level level) {
         super(entityType, level);
@@ -51,6 +53,7 @@ public class BaseShellEntity extends Projectile {
         this.entityData.set(DATA_COLOR, stats.tracerColorRgb());
         this.entityData.set(DATA_SCALE, Math.max(0.06F, stats.tracerWidth() * 2.0F));
         this.setPos(muzzlePos.x, muzzlePos.y, muzzlePos.z);
+        this.spawnPos = muzzlePos;
 
         Vec3 shotDir = RaycastHelper.applySpread(direction.normalize(), stats.spreadDegrees(), level.getRandom());
         this.setDeltaMovement(shotDir.scale(stats.speedOrRange()));
@@ -87,6 +90,9 @@ public class BaseShellEntity extends Projectile {
         Vec3 nextPos = pos.add(vel);
 
         if (!this.level().isClientSide) {
+            if (this.spawnPos.lengthSqr() < 1.0E-5D) {
+                this.spawnPos = pos;
+            }
             RaycastHelper.RayHitResult hit = RaycastHelper.raycastStep(
                     this.level(),
                     pos,
@@ -95,6 +101,22 @@ public class BaseShellEntity extends Projectile {
                     this.piercedRootIds,
                     0.15D
             );
+
+            Vec3 checkEnd = hit.kind() != RaycastHelper.HitKind.MISS ? hit.hitPos() : nextPos;
+            if (this.level() instanceof ServerLevel serverLevel
+                    && ShieldFieldHelper.tryInterceptProjectile(
+                            serverLevel,
+                            this,
+                            this.getOwner(),
+                            this.spawnPos,
+                            pos,
+                            checkEnd,
+                            this.currentDamage,
+                            this.stats
+                    ) != null) {
+                this.discard();
+                return;
+            }
 
             if (hit.kind() == RaycastHelper.HitKind.ENTITY && hit.hitEntity() != null && hit.rootEntity() != null) {
                 this.onHitShellEntity(hit);
@@ -124,6 +146,7 @@ public class BaseShellEntity extends Projectile {
         this.piercedRootIds.add(hit.rootEntity().getId());
 
         float finalDamage = (float) (this.currentDamage * ModServerConfig.GLOBAL_DAMAGE_MULTIPLIER.get());
+        finalDamage *= this.stats.damageProfile().computeMultiplier(hit.rootEntity());
         DamageSource source = ModDamageTypes.source(serverLevel, this.stats.damageType(), this, this.getOwner());
         boolean hurt = hit.hitEntity().hurt(source, finalDamage);
 
@@ -141,7 +164,8 @@ public class BaseShellEntity extends Projectile {
                     this.currentDamage,
                     this.stats.knockbackStrength(),
                     this.stats.damageType(),
-                    hit.rootEntity().getId()
+                    hit.rootEntity().getId(),
+                    this.stats.damageProfile()
             );
             this.discard();
             return;
@@ -168,7 +192,9 @@ public class BaseShellEntity extends Projectile {
                     this.stats.explosionRadius(),
                     this.currentDamage,
                     this.stats.knockbackStrength(),
-                    this.stats.damageType()
+                    this.stats.damageType(),
+                    -1,
+                    this.stats.damageProfile()
             );
         } else {
             serverLevel.sendParticles(ModParticles.VOXEL_DEBRIS.get(), hitPos.x, hitPos.y, hitPos.z, 4, 0.08D, 0.08D, 0.08D, 0.12D);
@@ -198,6 +224,9 @@ public class BaseShellEntity extends Projectile {
         compound.putFloat("CurrentDamage", this.currentDamage);
         compound.putInt("Color", this.getTracerColor());
         compound.putFloat("Scale", this.getShellScale());
+        compound.putDouble("SpawnX", this.spawnPos.x);
+        compound.putDouble("SpawnY", this.spawnPos.y);
+        compound.putDouble("SpawnZ", this.spawnPos.z);
     }
 
     @Override
@@ -214,6 +243,13 @@ public class BaseShellEntity extends Projectile {
         }
         if (compound.contains("Scale")) {
             this.entityData.set(DATA_SCALE, compound.getFloat("Scale"));
+        }
+        if (compound.contains("SpawnX")) {
+            this.spawnPos = new Vec3(
+                    compound.getDouble("SpawnX"),
+                    compound.getDouble("SpawnY"),
+                    compound.getDouble("SpawnZ")
+            );
         }
     }
 }

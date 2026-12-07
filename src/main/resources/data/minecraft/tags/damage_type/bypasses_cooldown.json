@@ -4,6 +4,10 @@
     "villagerwarfare:rapid_ballistic",
     "villagerwarfare:armor_piercing",
     "villagerwarfare:high_explosive_shell",
-    "villagerwarfare:guided_missile"
+    "villagerwarfare:guided_missile",
+    "villagerwarfare:mech_chainsaw",
+    "villagerwarfare:seismic_slam",
+    "villagerwarfare:mech_pile_bunker",
+    "villagerwarfare:bleeding"
   ]
 }

@@ -7,10 +7,12 @@ import com.villagerwarfare.config.ModServerConfig;
 import com.villagerwarfare.network.ModNetwork;
 import com.villagerwarfare.registry.ModAttachments;
 import com.villagerwarfare.registry.ModCreativeTabs;
+import com.villagerwarfare.registry.ModEffects;
 import com.villagerwarfare.registry.ModEntities;
 import com.villagerwarfare.registry.ModItems;
 import com.villagerwarfare.registry.ModMenuTypes;
 import com.villagerwarfare.registry.ModParticles;
+import com.villagerwarfare.registry.ModRecipes;
 import com.villagerwarfare.registry.ModSounds;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;
@@ -31,7 +33,9 @@ public final class VillagerWarfareMod {
         ModParticles.PARTICLES.register(modEventBus);
         ModEntities.ENTITIES.register(modEventBus);
         ModItems.ITEMS.register(modEventBus);
+        ModEffects.MOB_EFFECTS.register(modEventBus);
         ModMenuTypes.MENU_TYPES.register(modEventBus);
+        ModRecipes.RECIPE_SERIALIZERS.register(modEventBus);
         ModCreativeTabs.CREATIVE_TABS.register(modEventBus);
 
         modEventBus.addListener(ModEntities::registerAttributes);
@@ -40,6 +44,14 @@ public final class VillagerWarfareMod {
         NeoForge.EVENT_BUS.addListener(ServerWeaponTriggerManager::onPlayerTick);
         NeoForge.EVENT_BUS.addListener(ServerWeaponTriggerManager::onLeftClickBlock);
         NeoForge.EVENT_BUS.addListener(ServerWeaponTriggerManager::onPlayerLoggedOut);
+        NeoForge.EVENT_BUS.addListener(com.villagerwarfare.combat.ControlTenacityHelper::onLivingKnockBack);
+        NeoForge.EVENT_BUS.addListener(com.villagerwarfare.combat.ControlTenacityHelper::onExplosionKnockback);
+        NeoForge.EVENT_BUS.addListener(com.villagerwarfare.combat.ControlTenacityHelper::onMobEffectApplicable);
+        NeoForge.EVENT_BUS.addListener(com.villagerwarfare.combat.ControlTenacityHelper::onMobEffectAdded);
+        NeoForge.EVENT_BUS.addListener(com.villagerwarfare.combat.ControlTenacityHelper::onEntityTickPost);
+        NeoForge.EVENT_BUS.addListener(com.villagerwarfare.combat.ControlTenacityHelper::onEntityLeaveLevel);
+        NeoForge.EVENT_BUS.addListener(com.villagerwarfare.combat.ShieldFieldHelper::onLivingIncomingDamage);
+        NeoForge.EVENT_BUS.addListener(com.villagerwarfare.combat.ArmorShredHelper::onEntityInteract);
 
         modContainer.registerConfig(ModConfig.Type.SERVER, ModServerConfig.SPEC);
         modContainer.registerConfig(ModConfig.Type.CLIENT, ModClientConfig.SPEC);
