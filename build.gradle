@@ -117,6 +117,29 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
 sourceSets.main.resources.srcDir generateModMetadata
 neoForge.ideSyncTask generateModMetadata
 
+def initClientOptions = tasks.register('initClientOptions') {
+    group = 'moddev'
+    description = 'Initializes default run/options.txt (Simplified Chinese, skip tutorial) if absent.'
+    def optionsFile = file('run/options.txt')
+    outputs.upToDateWhen { optionsFile.exists() }
+    doLast {
+        if (!optionsFile.exists()) {
+            optionsFile.parentFile.mkdirs()
+            optionsFile.setText([
+                    'lang:zh_cn',
+                    'tutorialStep:none',
+                    'narratorHotkey:false',
+                    'autoJump:false'
+            ].join(System.lineSeparator()) + System.lineSeparator(), 'UTF-8')
+        }
+    }
+}
+
+tasks.matching { it.name in ['runClient', 'prepareClientRun', 'prepareRuns'] }.configureEach {
+    dependsOn(initClientOptions)
+}
+neoForge.ideSyncTask initClientOptions
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }

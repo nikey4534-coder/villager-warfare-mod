@@ -45,7 +45,15 @@
 .\gradlew.bat jar --no-daemon
 ```
 
-Windows 下也可直接双击根目录的 `Start-VillagerWarfare.bat` 启动测试客户端。
+Windows 下也可直接双击根目录的 `Start-VillagerWarfare.bat` 启动测试客户端；Linux/macOS 开发者可直接运行 `./gradlew runClient --no-daemon`。首次启动客户端或 IDE 同步时，Gradle 前置任务 `initClientOptions` 会在 `run/options.txt` 不存在时自动初始化默认配置（简体中文、关闭教程提示），不会覆盖你已有的本地设置。
+
+### 首次拉取与网络加速说明
+
+- 首次构建或执行 `runClient` 时会联网拉取 **Gradle 8.10.2**、**NeoForge**、**Parchment**、**Mojang 原版资产** 以及 **`dl.cloudsmith.io`（GeckoLib）**。
+- 若下载缓慢，建议配合**本地代理**或镜像源：
+  - 命令行临时指定：附加 Gradle JVM 参数 `-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=<端口> -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=<端口>`；
+  - 全局持久化配置：在用户目录 `~/.gradle/gradle.properties`（Windows 为 `%USERPROFILE%\.gradle\gradle.properties`）中写入对应的 `systemProp.http.*` / `systemProp.https.*` 代理属性。
+- 若仅面向**内部小圈子协作者**提速，可私下共享一份清理过本机路径信息的 `GRADLE_USER_HOME` 预热缓存，并由协作者通过本地环境变量 `GRADLE_USER_HOME` 指定使用（**请勿**将该缓存打包上传至公开 GitHub Releases）。
 
 ---
 
