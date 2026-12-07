@@ -1,0 +1,107 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "textures": {
+    "particle": "villagerwarfare:item/assault_rifle_icon"
+  },
+  "base": {
+    "parent": "villagerwarfare:item/assault_rifle_3d"
+  },
+  "perspectives": {
+    "gui": {
+      "parent": "villagerwarfare:item/assault_rifle_icon"
+    }
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "villagerwarfare:mod_state": 1.0
+      },
+      "model": "villagerwarfare:item/assault_rifle_suppressed"
+    },
+    {
+      "predicate": {
+        "villagerwarfare:mod_state": 2.0
+      },
+      "model": "villagerwarfare:item/assault_rifle_extmag"
+    },
+    {
+      "predicate": {
+        "villagerwarfare:mod_state": 3.0
+      },
+      "model": "villagerwarfare:item/assault_rifle_suppressed_extmag"
+    },
+    {
+      "predicate": {
+        "villagerwarfare:mod_state": 4.0
+      },
+      "model": "villagerwarfare:item/assault_rifle_holo"
+    },
+    {
+      "predicate": {
+        "villagerwarfare:mod_state": 5.0
+      },
+      "model": "villagerwarfare:item/assault_rifle_holo_suppressed"
+    },
+    {
+      "predicate": {
+        "villagerwarfare:mod_state": 6.0
+      },
+      "model": "villagerwarfare:item/assault_rifle_holo_extmag"
+    },
+    {
+      "predicate": {
+        "villagerwarfare:mod_state": 7.0
+      },
+      "model": "villagerwarfare:item/assault_rifle_holo_suppressed_extmag"
+    },
+    {
+      "predicate": {
+        "villagerwarfare:mod_state": 8.0
+      },
+      "model": "villagerwarfare:item/assault_rifle_acog"
+    },
+    {
+      "predicate": {
+        "villagerwarfare:mod_state": 9.0
+      },
+      "model": "villagerwarfare:item/assault_rifle_acog_suppressed"
+    },
+    {
+      "predicate": {
+        "villagerwarfare:mod_state": 10.0
+      },
+      "model": "villagerwarfare:item/assault_rifle_acog_extmag"
+    },
+    {
+      "predicate": {
+        "villagerwarfare:mod_state": 11.0
+      },
+      "model": "villagerwarfare:item/assault_rifle_acog_suppressed_extmag"
+    },
+    {
+      "predicate": {
+        "villagerwarfare:mod_state": 12.0
+      },
+      "model": "villagerwarfare:item/assault_rifle_sniper"
+    },
+    {
+      "predicate": {
+        "villagerwarfare:mod_state": 13.0
+      },
+      "model": "villagerwarfare:item/assault_rifle_sniper_suppressed"
+    },
+    {
+      "predicate": {
+        "villagerwarfare:mod_state": 14.0
+      },
+      "model": "villagerwarfare:item/assault_rifle_sniper_extmag"
+    },
+    {
+      "predicate": {
+        "villagerwarfare:mod_state": 15.0
+      },
+      "model": "villagerwarfare:item/assault_rifle_sniper_suppressed_extmag"
+    }
+  ]
+}

@@ -1,0 +1,248 @@
+{
+  "action": "batch",
+  "continueOnError": false,
+  "steps": [
+    {
+      "action": "begin_session"
+    },
+    {
+      "action": "run_command",
+      "command": "time set day",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "weather clear",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "gamemode creative",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "clear @s",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "tp @s 0 -60 0 0 10",
+      "waitTicks": 4
+    },
+    {
+      "action": "run_command",
+      "command": "fill -20 -61 -20 20 -61 36 minecraft:stone",
+      "waitTicks": 3
+    },
+    {
+      "action": "run_command",
+      "command": "fill -20 -60 -20 20 -48 36 minecraft:air",
+      "waitTicks": 3
+    },
+    {
+      "action": "run_command",
+      "command": "give @s villagerwarfare:assault_rifle 1",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "give @s villagerwarfare:holo_sight 1",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "give @s villagerwarfare:tactical_scope_4x 1",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "give @s villagerwarfare:sniper_scope_8x 1",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "give @s villagerwarfare:suppressor 1",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "give @s villagerwarfare:rifle_extended_mag 1",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "give @s villagerwarfare:quad_mg_turret_spawn_egg 1",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "give @s villagerwarfare:shotgun_villager_spawn_egg 1",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "give @s villagerwarfare:shield_villager_spawn_egg 1",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "summon minecraft:pillager 0 -60 18",
+      "waitTicks": 4
+    },
+    {
+      "action": "select_hotbar",
+      "slot": 0
+    },
+    {
+      "action": "look",
+      "entityType": "minecraft:pillager",
+      "smoothTicks": 1,
+      "screenshot": "01_stock_greendot_crosshair"
+    },
+    {
+      "action": "use",
+      "mode": "tap",
+      "waitTicks": 3,
+      "screenshot": "02_no_optic_ads_blocked_hint"
+    },
+    {
+      "action": "attack",
+      "mode": "hold",
+      "ticks": 12,
+      "captureAtTicks": [6],
+      "shotPrefix": "03_hipfire_burst"
+    },
+    {
+      "action": "reload",
+      "waitComplete": true,
+      "screenshot": "04_reloaded_stock"
+    },
+    {
+      "action": "mod_weapon",
+      "slot": 0,
+      "optic": "1x",
+      "muzzle": "suppressor",
+      "magazine": "extended",
+      "screenshotWhileOpen": "05_weapon_mod_workbench_1x",
+      "keepOpen": false
+    },
+    {
+      "action": "look",
+      "entityType": "minecraft:pillager",
+      "smoothTicks": 1
+    },
+    {
+      "action": "use",
+      "mode": "hold",
+      "ticks": 20,
+      "fireTicks": [10, 16],
+      "captureAtTicks": [8, 12, 18],
+      "shotPrefix": "06_holo_1x_ads"
+    },
+    {
+      "action": "mod_weapon",
+      "slot": 0,
+      "optic": "4x",
+      "keepOpen": false
+    },
+    {
+      "action": "look",
+      "entityType": "minecraft:pillager",
+      "smoothTicks": 1
+    },
+    {
+      "action": "use",
+      "mode": "hold",
+      "ticks": 16,
+      "captureAtTicks": [12],
+      "shotPrefix": "07_acog_4x_ads"
+    },
+    {
+      "action": "mod_weapon",
+      "slot": 0,
+      "optic": "8x",
+      "keepOpen": false
+    },
+    {
+      "action": "look",
+      "entityType": "minecraft:pillager",
+      "smoothTicks": 1
+    },
+    {
+      "action": "use",
+      "mode": "hold",
+      "ticks": 22,
+      "holdBreath": true,
+      "captureAtTicks": [16],
+      "shotPrefix": "08_sniper_8x_breath_hold"
+    },
+    {
+      "action": "select_hotbar",
+      "slot": 6
+    },
+    {
+      "action": "look",
+      "yaw": 0.0,
+      "pitch": 38.0,
+      "smoothTicks": 1
+    },
+    {
+      "action": "use",
+      "mode": "tap",
+      "waitTicks": 5,
+      "screenshot": "09_turret_placed"
+    },
+    {
+      "action": "run_command",
+      "command": "summon villagerwarfare:shotgun_villager -2 -60 6",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "summon villagerwarfare:shield_villager 2 -60 6",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "summon minecraft:pillager -1 -60 16",
+      "waitTicks": 2
+    },
+    {
+      "action": "run_command",
+      "command": "summon minecraft:pillager 1 -60 16",
+      "waitTicks": 4
+    },
+    {
+      "action": "move",
+      "s": true,
+      "ticks": 18
+    },
+    {
+      "action": "look",
+      "targetPos": [0.0, -59.0, 10.0],
+      "smoothTicks": 1
+    },
+    {
+      "action": "wait",
+      "ticks": 15,
+      "screenshot": "10_combat_first_person"
+    },
+    {
+      "action": "set_camera",
+      "mode": "THIRD_PERSON_BACK"
+    },
+    {
+      "action": "wait",
+      "ticks": 10,
+      "screenshot": "11_combat_third_person"
+    },
+    {
+      "action": "set_camera",
+      "mode": "FIRST_PERSON"
+    },
+    {
+      "action": "end_session"
+    }
+  ]
+}

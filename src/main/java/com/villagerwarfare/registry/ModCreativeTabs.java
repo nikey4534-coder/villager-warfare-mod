@@ -19,6 +19,23 @@ public final class ModCreativeTabs {
                     .icon(() -> new ItemStack(ModItems.TACTICAL_BATON.get()))
                     .displayItems((parameters, output) -> {
                         output.accept(ModItems.TACTICAL_BATON.get());
+                        output.accept(ModItems.ASSAULT_RIFLE.get());
+                        output.accept(ModItems.SUPPRESSOR.get());
+                        output.accept(ModItems.RIFLE_EXTENDED_MAG.get());
+                        output.accept(ModItems.HOLO_SIGHT.get());
+                        output.accept(ModItems.TACTICAL_SCOPE_4X.get());
+                        output.accept(ModItems.SNIPER_SCOPE_8X.get());
+                        output.accept(ModItems.QUAD_MG_TURRET_SPAWN_EGG.get());
+                        output.accept(ModItems.CANNON_TURRET_SPAWN_EGG.get());
+                        output.accept(ModItems.SHOTGUN_VILLAGER_SPAWN_EGG.get());
+                        output.accept(ModItems.SHIELD_VILLAGER_SPAWN_EGG.get());
+                        output.accept(ModItems.HEAVY_MECH_SPAWN_EGG.get());
+                        output.accept(ModItems.MECH_ARM_GATLING.get());
+                        output.accept(ModItems.MECH_ARM_SHOTGUN.get());
+                        output.accept(ModItems.MECH_ARM_BURST_RIFLE.get());
+                        output.accept(ModItems.MECH_SHOULDER_MISSILE_POD.get());
+                        output.accept(ModItems.MECH_SHOULDER_HOWITZER.get());
+                        output.accept(ModItems.MECH_SHOULDER_ANTI_MATERIEL.get());
                     })
                     .build()
     );

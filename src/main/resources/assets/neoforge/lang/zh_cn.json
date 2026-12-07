@@ -1,0 +1,19 @@
+{
+  "fml.modloadingissue.feature_flags.file_not_found": "模组 {100,modinfo,id} 提供的特性标志文件 {0} 不存在",
+  "fml.modloadingissue.feature_flags.loading_error": "加载模组 {100,modinfo,id} 的特性标志文件 {0} 失败：{102,exc,msg}",
+  "neoforge.configgui.attributeAdvancedTooltipDebugInfo": "属性高级提示附加调试信息",
+  "neoforge.configgui.attributeAdvancedTooltipDebugInfo.tooltip": "开启高级物品提示时显示额外的属性调试信息。",
+  "neoforge.network.feature_flags.entry_mismatch": "服务端与客户端的自定义特性标志不一致，请确保双方安装了相同版本的模组与 NeoForge，详情请查看日志",
+  "neoforge.network.feature_flags.no_vanilla_server": "当前客户端包含自定义特性标志，无法连接纯净原版服务器",
+  "neoforge.attribute.debug.base": "[%s%s]",
+  "neoforge.value.flat": "%s",
+  "neoforge.value.percent": "%s%%",
+  "neoforge.value.boolean.enabled": "已启用",
+  "neoforge.value.boolean.disabled": "已禁用",
+  "neoforge.value.boolean.enable": "启用",
+  "neoforge.value.boolean.disable": "禁用",
+  "neoforge.value.boolean.invalid": "无效",
+  "neoforge.modifier.plus": "+%s %s",
+  "neoforge.modifier.take": "%s %s",
+  "neoforge.modifier.bool": "%s %s"
+}

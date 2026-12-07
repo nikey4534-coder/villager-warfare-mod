@@ -17,6 +17,14 @@ public final class ModServerConfig {
             .comment("Global multiplier applied to all Villager Warfare ballistic and explosive damage.")
             .defineInRange("globalDamageMultiplier", 1.0D, 0.1D, 10.0D);
 
+    public static final ModConfigSpec.BooleanValue REQUIRE_STRUCTURE_PLACEMENT_CHECK = BUILDER
+            .comment("Require clear space, solid flat foundation, and no overlaps when deploying military structures such as turrets.")
+            .define("requireStructurePlacementCheck", true);
+
+    public static final ModConfigSpec.DoubleValue MECH_WEAPON_SALVAGE_CHANCE = BUILDER
+            .comment("Probability (0.0 - 1.0) for each installed Heavy Mech weapon module to survive intact as salvageable loot upon mech destruction.")
+            .defineInRange("mechWeaponSalvageChance", 0.50D, 0.0D, 1.0D);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private ModServerConfig() {

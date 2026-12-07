@@ -53,7 +53,7 @@
 | **重装铁傀儡导弹**（多联装、弧线制导） | **独立 `Projectile` 实体** | 两段式运动：**初段弹出**（斜向上飞 5~10 tick 避开自身与掩体）→ **制导段**（限制每 Tick 最大转向角速度平滑拐向目标），附加白烟拖尾。 |
 | **步战车炮 / 战列舰主炮**（抛物线、大爆炸轰飞） | **独立重型炮弹实体** | 含重力加速度与空气阻力，每 Tick 按速度向量更新弹头 `yaw/pitch`，命中触发自定义范围伤害与击飞。 |
 
-### 2. 必须处理的 6 大核心坑点
+### 2. 必须处理的 7 大核心坑点
 1. **防高速穿模（Tunneling）与多部件实体（`PartEntity`）去重**：
    - 不依赖实体自身碰撞箱相交；每 Tick 在 `pos` 与 `pos + velocity` 之间执行方块射线（`ClipContext`）+ 实体射线（`RaycastHelper` 显式兼容 `isMultipartEntity()` 的 `getParts()` 子包围盒），取最近命中点。
    - **主实体归并去重**：狙击穿透列表（`piercedEntityIds`）与范围爆炸（`CustomExplosion`）命中 `PartEntity` 时统一归并至 `part.getParent()` 主实体 ID 去重（子部件仅参与弱点伤害倍率计算），杜绝单发弹药对战列舰造成多倍重叠伤害。
@@ -64,6 +64,8 @@
 4. **自定义爆炸与“轰飞”效果**：不直接调用原版毁地形 TNT 爆炸（避免把地面炸成天坑卡死载具、避免高开销）；手写半径实体筛选 + 距离衰减伤害 + 手动叠加向外及向上的击飞速度向量；地形破坏做成配置开关，视觉爆炸交由客户端自定义粒子完成。
 5. **超远射程同步与渲染**：注册 `EntityType` 时调高 `.clientTrackingRange(16)` 与 `.updateInterval(1~2)`，重写 `shouldRenderAtSqrDistance` 放宽渲染距离，采用自发光渲染层保证远距离可见。
 6. **抛物线弹道解算（AI 瞄准）**：服务端根据水平距离、高度差、初速与重力求解发射仰角；对移动目标按估算飞行时间叠加一阶提前量预判。
+7. **通用攻击朝向限制（严禁背身攻击）**：所有非独立炮塔单位（步兵、防爆盾兵、重装机甲等）在发动任何近战或远程攻击前，必须通过 `CombatFacingGuard.turnBodyTowardTarget()` 同步转向（`yRot` / `yBodyRot` / `yHeadRot`）并通过 `CombatFacingGuard.isFacingTarget()` 校验正面夹角（默认远程 `≤ 22°`、近战 `≤ 35°`）；拥有独立旋转炮塔的炮塔/坦克/舰艇则通过炮塔偏航与俯仰对齐判定开火，杜绝任何背身开枪或背身近战。
+8. **步枪类玩家枪械腰射散布规范**：所有步枪类玩家手持枪械必须使用高腰射扩散基准（`ShellStats.RIFLE_HIP_SPREAD_DEGREES = 14.0F` / `IFirearmItem.RIFLE_DEFAULT_HIP_SPREAD_DEGREES`，在 `0.45` 高斯偏移下 5 格内腰射有效、5 格以外命中率明显下滑），且光学瞄具的散布减免仅在开镜瞄准（`ads == true`）时生效，不降低腰射散布，以突显加装瞄具与右键开镜的战术价值。
 
 ### 3. 推荐代码抽象
 - **`BaseShellEntity`**：通用弹道基类（防穿模射线、重力/阻力、友军过滤、无敌帧绕过、最长存活时间防内存泄漏、命中回调）。
@@ -135,6 +137,7 @@ villager-warfare-mod/
         │   │   └── projectile/             # BaseShellEntity、ShellStats、制导导弹
         │   ├── combat/                     # 战斗核心算法
         │   │   ├── BallisticsMath.java     # 抛物线仰角解算、移动提前量预测
+        │   │   ├── CombatFacingGuard.java  # 通用攻击朝向限制（严禁背身攻击）
         │   │   ├── RaycastHelper.java      # 连续射线防穿模、PartEntity 归并去重、狙击穿透
         │   │   └── CustomExplosion.java    # 自定义范围伤害、击飞向量、可选毁地形
         │   ├── ai/                         # AI 状态机与战术控制

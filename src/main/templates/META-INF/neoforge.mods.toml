@@ -8,9 +8,9 @@ config = "${mod_id}.mixins.json"
 [[mods]]
 modId = "${mod_id}"
 version = "${mod_version}"
-displayName = "${mod_name}"
+displayName = "村民重装军武 (Villager Warfare)"
 authors = "${mod_authors}"
-description = '''${mod_description}'''
+description = '''Minecraft 1.21.1 体素现代军武模组：包含霰弹兵、狙击手、重装铁傀儡、四联装机枪塔、侦察车、步战车、登陆艇与战列舰。'''
 
 [[dependencies.${mod_id}]]
 modId = "neoforge"

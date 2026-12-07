@@ -38,3 +38,7 @@ bin/
 Thumbs.db
 *.bak
 *.tmp
+
+# Python
+__pycache__/
+*.py[cod]

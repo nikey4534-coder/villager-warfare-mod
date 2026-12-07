@@ -1,0 +1,15 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "textures": {
+    "particle": "villagerwarfare:item/assault_rifle_icon_acog"
+  },
+  "base": {
+    "parent": "villagerwarfare:item/assault_rifle_3d_acog"
+  },
+  "perspectives": {
+    "gui": {
+      "parent": "villagerwarfare:item/assault_rifle_icon_acog"
+    }
+  }
+}

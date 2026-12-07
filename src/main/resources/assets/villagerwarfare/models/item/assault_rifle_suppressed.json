@@ -1,0 +1,15 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "textures": {
+    "particle": "villagerwarfare:item/assault_rifle_icon_suppressed"
+  },
+  "base": {
+    "parent": "villagerwarfare:item/assault_rifle_3d_suppressed"
+  },
+  "perspectives": {
+    "gui": {
+      "parent": "villagerwarfare:item/assault_rifle_icon_suppressed"
+    }
+  }
+}

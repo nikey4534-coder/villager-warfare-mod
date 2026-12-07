@@ -13,6 +13,10 @@ public final class ModClientConfig {
             .comment("Render emissive fullbright tracers for hitscan and ballistic weapons.")
             .define("enableTracerGlow", true);
 
+    public static final ModConfigSpec.BooleanValue AUTO_MANAGE_CHINESE_IME = BUILDER
+            .comment("Automatically disable Windows IME during gameplay (prevents WASD/Shift/R/E key capture) and re-enable IME in chat, search, sign, and text boxes.")
+            .define("autoManageChineseIme", true);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private ModClientConfig() {

@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "villagerwarfare:item/rifle_extended_mag"
+  }
+}

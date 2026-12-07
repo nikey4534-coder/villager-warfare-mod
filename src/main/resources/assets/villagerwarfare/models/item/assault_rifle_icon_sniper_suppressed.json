@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "villagerwarfare:item/assault_rifle_icon_sniper_suppressed"
+  }
+}
