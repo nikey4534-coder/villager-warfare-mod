@@ -4,6 +4,8 @@ import com.villagerwarfare.VillagerWarfareMod;
 import com.villagerwarfare.entity.mech.HeavyMechEntity;
 import com.villagerwarfare.item.mech.MechWeaponKind;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 import software.bernie.geckolib.animation.AnimationState;
 import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.model.DefaultedEntityGeoModel;
@@ -23,6 +25,7 @@ public class HeavyMechModel extends DefaultedEntityGeoModel<HeavyMechEntity> {
     public void setCustomAnimations(HeavyMechEntity animatable, long instanceId, AnimationState<HeavyMechEntity> animationState) {
         super.setCustomAnimations(animatable, instanceId, animationState);
         float partialTick = animationState.getPartialTick();
+        boolean suppressChainAnim = animatable.isInGuiPreview() || animatable.isUnderModification();
 
         // 1. Heavy mech leg stride & explicit unkeyframed arm reset (never accumulate getRotX() + delta!)
         float stridePhase = animatable.getInterpolatedStridePhase(partialTick);
@@ -37,24 +40,69 @@ public class HeavyMechModel extends DefaultedEntityGeoModel<HeavyMechEntity> {
         if (rightLeg != null) {
             rightLeg.setRotX(-swing);
         }
+
+        // 1b. Heavy tonnage pelvis drop & torso coil/press for single-arm 45-degree 150-degree chainfist cleave
+        float rightChainW = (!suppressChainAnim && animatable.getRightArmWeapon() == MechWeaponKind.ARM_CHAINFIST)
+                ? animatable.getRightArmRuntime().getInterpolatedChainPoseWeight(partialTick)
+                : 0.0F;
+        float rightChainU = (!suppressChainAnim && animatable.getRightArmWeapon() == MechWeaponKind.ARM_CHAINFIST)
+                ? animatable.getRightArmRuntime().getInterpolatedChainArcU(partialTick)
+                : 0.0F;
+        float leftChainW = (!suppressChainAnim && animatable.getLeftArmWeapon() == MechWeaponKind.ARM_CHAINFIST)
+                ? animatable.getLeftArmRuntime().getInterpolatedChainPoseWeight(partialTick)
+                : 0.0F;
+        float leftChainU = (!suppressChainAnim && animatable.getLeftArmWeapon() == MechWeaponKind.ARM_CHAINFIST)
+                ? animatable.getLeftArmRuntime().getInterpolatedChainArcU(partialTick)
+                : 0.0F;
+
+        float chainTorsoX = 0.0F;
+        float chainTorsoY = 0.0F;
+        float chainTorsoZ = 0.0F;
+        float chainPelvisDrop = 0.0F;
+        if (rightChainW > 0.001F) {
+            chainTorsoX += (8.0F - 16.0F * rightChainU) * Mth.DEG_TO_RAD * rightChainW;
+            chainTorsoY += (-22.0F + 48.0F * rightChainU) * Mth.DEG_TO_RAD * rightChainW;
+            chainTorsoZ += (-4.0F + 8.0F * rightChainU) * Mth.DEG_TO_RAD * rightChainW;
+            chainPelvisDrop += (-0.2F - 1.6F * rightChainU) * rightChainW;
+        }
+        if (leftChainW > 0.001F) {
+            chainTorsoX += (8.0F - 16.0F * leftChainU) * Mth.DEG_TO_RAD * leftChainW;
+            chainTorsoY -= (-22.0F + 48.0F * leftChainU) * Mth.DEG_TO_RAD * leftChainW;
+            chainTorsoZ -= (-4.0F + 8.0F * leftChainU) * Mth.DEG_TO_RAD * leftChainW;
+            chainPelvisDrop += (-0.2F - 1.6F * leftChainU) * leftChainW;
+        }
+        float anyChainWeight = Math.max(rightChainW, leftChainW);
+        float clampedPelvisDrop = Mth.clamp(chainPelvisDrop, -2.0F, 0.0F);
+        float clampedTorsoX = Mth.clamp(chainTorsoX, -20.0F * Mth.DEG_TO_RAD, 14.0F * Mth.DEG_TO_RAD);
+        float clampedTorsoY = Mth.clamp(chainTorsoY, -38.0F * Mth.DEG_TO_RAD, 38.0F * Mth.DEG_TO_RAD);
+        float clampedTorsoZ = Mth.clamp(chainTorsoZ, -12.0F * Mth.DEG_TO_RAD, 12.0F * Mth.DEG_TO_RAD);
+
         GeoBone pelvis = this.getAnimationProcessor().getBone("pelvis");
         if (pelvis != null) {
-            pelvis.setPosY(Math.abs(Mth.cos(stridePhase)) * 1.15F * strideAmp);
+            pelvis.setPosY(Math.abs(Mth.cos(stridePhase)) * 1.15F * strideAmp + clampedPelvisDrop);
             pelvis.setRotZ(Mth.sin(stridePhase) * 0.05F * strideAmp);
         }
 
-        // 1b. Apply chainfist horizontal-sweep torso twist ONLY during cleave (immediately release torso when sawing!)
         GeoBone torsoBone = this.getAnimationProcessor().getBone("torso");
         if (torsoBone != null && !animatable.isLeftMeleeSwingingClient() && !animatable.isRightMeleeSwingingClient()) {
-            float chainSweepTorsoYaw = this.computeChainSweepTorsoYaw(animatable, partialTick);
-            torsoBone.setRotY(chainSweepTorsoYaw);
+            if (anyChainWeight > 0.001F) {
+                torsoBone.setRotX(clampedTorsoX);
+                torsoBone.setRotY(clampedTorsoY);
+                torsoBone.setRotZ(clampedTorsoZ);
+            } else if (!animatable.isGatlingActive() && !animatable.isMissileLaunchingPhase()) {
+                // Explicit reset prevents unkeyframed channel carryover from previous cleave
+                torsoBone.setRotX(0.0F);
+                torsoBone.setRotY(0.0F);
+                torsoBone.setRotZ(0.0F);
+            }
         }
 
         // 2. Synced body-yaw discrepancy & torso animation compensation for 1:1 world barrel alignment
         float renderedBodyYaw = Mth.rotLerp(partialTick, animatable.yBodyRotO, animatable.yBodyRot);
-        float bodyYawDeltaDeg = (!animatable.isInGuiPreview() && !animatable.isUnderModification())
+        float bodyYawDeltaDeg = (!suppressChainAnim)
                 ? Mth.clamp(Mth.wrapDegrees(animatable.getInterpolatedSyncedBodyYaw(partialTick) - renderedBodyYaw), -85.0F, 85.0F)
                 : 0.0F;
+        float effectiveBodyYawDeg = renderedBodyYaw + bodyYawDeltaDeg;
 
         float torsoRotX = torsoBone != null ? torsoBone.getRotX() : 0.0F;
         float torsoRotY = torsoBone != null ? torsoBone.getRotY() : 0.0F;
@@ -67,9 +115,10 @@ public class HeavyMechModel extends DefaultedEntityGeoModel<HeavyMechEntity> {
                     animatable.getLeftArmWeapon(),
                     animatable.getLeftArmRuntime(),
                     animatable,
+                    swing,
                     -swing,
-                    torsoRotX,
-                    torsoRotY,
+                    effectiveBodyYawDeg,
+                    suppressChainAnim,
                     partialTick
             );
         }
@@ -81,8 +130,9 @@ public class HeavyMechModel extends DefaultedEntityGeoModel<HeavyMechEntity> {
                     animatable.getRightArmRuntime(),
                     animatable,
                     swing,
-                    torsoRotX,
-                    torsoRotY,
+                    swing,
+                    effectiveBodyYawDeg,
+                    suppressChainAnim,
                     partialTick
             );
         }
@@ -98,6 +148,7 @@ public class HeavyMechModel extends DefaultedEntityGeoModel<HeavyMechEntity> {
                 torsoRotX,
                 torsoRotY,
                 torsoRotZ,
+                suppressChainAnim,
                 partialTick
         );
         this.applyArmModule(
@@ -110,6 +161,7 @@ public class HeavyMechModel extends DefaultedEntityGeoModel<HeavyMechEntity> {
                 torsoRotX,
                 torsoRotY,
                 torsoRotZ,
+                suppressChainAnim,
                 partialTick
         );
 
@@ -152,7 +204,8 @@ public class HeavyMechModel extends DefaultedEntityGeoModel<HeavyMechEntity> {
                     animatable.getInterpolatedShoulderPitch(partialTick),
                     animatable.getInterpolatedShoulderRecoil(partialTick) * 2.2F,
                     torsoRotX,
-                    torsoRotY
+                    torsoRotY,
+                    torsoRotZ
             );
         } else if (shoulderKind == MechWeaponKind.SHOULDER_ANTI_MATERIEL) {
             this.applyShoulderTurretAim(
@@ -163,36 +216,10 @@ public class HeavyMechModel extends DefaultedEntityGeoModel<HeavyMechEntity> {
                     animatable.getInterpolatedShoulderPitch(partialTick),
                     animatable.getInterpolatedShoulderRecoil(partialTick) * 2.4F,
                     torsoRotX,
-                    torsoRotY
+                    torsoRotY,
+                    torsoRotZ
             );
         }
-    }
-
-    private float computeChainSweepTorsoYaw(HeavyMechEntity animatable, float partialTick) {
-        float torsoYaw = 0.0F;
-        if (animatable.getLeftArmWeapon() == MechWeaponKind.ARM_CHAINFIST) {
-            HeavyMechEntity.ArmRuntime left = animatable.getLeftArmRuntime();
-            if (left.isClientSweepActive() && left.getChainStateClient(animatable.getEntityData()) != HeavyMechEntity.CHAIN_STATE_SAWING) {
-                torsoYaw += this.evalSweepTorsoFactor(left.getInterpolatedChainSweepProgress(partialTick)) * 0.24F;
-            }
-        }
-        if (animatable.getRightArmWeapon() == MechWeaponKind.ARM_CHAINFIST) {
-            HeavyMechEntity.ArmRuntime right = animatable.getRightArmRuntime();
-            if (right.isClientSweepActive() && right.getChainStateClient(animatable.getEntityData()) != HeavyMechEntity.CHAIN_STATE_SAWING) {
-                torsoYaw -= this.evalSweepTorsoFactor(right.getInterpolatedChainSweepProgress(partialTick)) * 0.24F;
-            }
-        }
-        return torsoYaw;
-    }
-
-    private float evalSweepTorsoFactor(float t) {
-        if (t <= 0.25F) {
-            return Mth.lerp(t / 0.25F, 0.0F, 0.75F);
-        }
-        if (t <= 0.65F) {
-            return Mth.lerp((t - 0.25F) / 0.40F, 0.75F, -1.0F);
-        }
-        return Mth.lerp((t - 0.65F) / 0.35F, -1.0F, 0.0F);
     }
 
     private void applyProceduralArmPose(
@@ -201,58 +228,64 @@ public class HeavyMechModel extends DefaultedEntityGeoModel<HeavyMechEntity> {
             MechWeaponKind weapon,
             HeavyMechEntity.ArmRuntime runtime,
             HeavyMechEntity animatable,
+            float legSwing,
             float walkSwing,
-            float torsoRotX,
-            float torsoRotY,
+            float effectiveBodyYawDeg,
+            boolean suppressChainAnim,
             float partialTick
     ) {
         GeoBone armBone = this.getAnimationProcessor().getBone(armBoneName);
         if (armBone == null) {
             return;
         }
-        float armGeoSign = isLeft ? 1.0F : -1.0F;
-        float rotX = weapon.isRangedArmWeapon() ? 0.0F : walkSwing * 0.45F;
-        float rotY = 0.0F;
-        float rotZ = 0.0F;
+        float idleRotX = weapon.isRangedArmWeapon() ? 0.0F : walkSwing * 0.45F;
+        float idleRotY = 0.0F;
+        float idleRotZ = 0.0F;
 
-        if (weapon == MechWeaponKind.ARM_CHAINFIST) {
-            float sawBlend = runtime.getInterpolatedChainSawBlend(partialTick);
-            boolean sweeping = runtime.isClientSweepActive() && sawBlend < 0.95F;
-            if (sweeping) {
-                float t = runtime.getInterpolatedChainSweepProgress(partialTick);
-                float sweepYaw;
-                float sweepPitch;
-                float sweepRoll;
-                if (t <= 0.25F) {
-                    float u = t / 0.25F;
-                    sweepYaw = armGeoSign * 0.95F * u;
-                    sweepPitch = 0.24F * u;
-                    sweepRoll = armGeoSign * 0.48F * u;
-                } else if (t <= 0.65F) {
-                    float u = (t - 0.25F) / 0.40F;
-                    sweepYaw = Mth.lerp(u, armGeoSign * 0.95F, -armGeoSign * 0.85F);
-                    sweepPitch = Mth.lerp(u, 0.24F, 0.08F);
-                    sweepRoll = armGeoSign * 0.52F;
-                } else {
-                    float u = (t - 0.65F) / 0.35F;
-                    sweepYaw = Mth.lerp(u, -armGeoSign * 0.85F, 0.0F);
-                    sweepPitch = Mth.lerp(u, 0.08F, walkSwing * 0.45F);
-                    sweepRoll = Mth.lerp(u, armGeoSign * 0.52F, 0.0F);
+        float rotX = idleRotX;
+        float rotY = idleRotY;
+        float rotZ = idleRotZ;
+
+        if (weapon == MechWeaponKind.ARM_CHAINFIST && !suppressChainAnim) {
+            float weight = runtime.getInterpolatedChainPoseWeight(partialTick);
+            if (weight > 0.001F) {
+                float u = runtime.getInterpolatedChainArcU(partialTick);
+                float sawBlend = runtime.getInterpolatedChainSawBlend(partialTick);
+                float mirror = isLeft ? -1.0F : 1.0F;
+
+                float embedPitchAdj = 0.0F;
+                float embedYawAdj = 0.0F;
+                if (sawBlend > 0.01F) {
+                    Entity sawTarget = animatable.level().getEntity(runtime.getSawTargetIdClient(animatable.getEntityData()));
+                    if (sawTarget != null && sawTarget.isAlive()) {
+                        Vec3 targetCenter = sawTarget.getBoundingBox().getCenter();
+                        double dy = targetCenter.y - (animatable.getY() + 1.65D);
+                        double dx = targetCenter.x - animatable.getX();
+                        double dz = targetCenter.z - animatable.getZ();
+                        float targetWorldYaw = (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90.0F;
+                        float relYawDeg = Mth.wrapDegrees(targetWorldYaw - effectiveBodyYawDeg);
+                        embedPitchAdj = Mth.clamp((float) dy * 0.18F, -0.28F, 0.24F) * sawBlend;
+                        embedYawAdj = Mth.clamp(-relYawDeg * Mth.DEG_TO_RAD * 0.55F, -0.35F, 0.35F) * sawBlend;
+                    }
                 }
-                rotX = sweepPitch;
-                rotY = sweepYaw;
-                rotZ = sweepRoll;
-            }
-            if (sawBlend > 0.01F) {
-                float ramp = Mth.clamp(runtime.getChainRampClient(animatable.getEntityData()), 1.0F, 3.0F);
-                float vibAmp = 0.035F + (ramp - 1.0F) * 0.025F;
-                float vib = Mth.sin((animatable.tickCount + partialTick) * 2.2F) * vibAmp;
-                float sawRotX = 0.08F + vib - torsoRotX * 0.5F;
-                float sawRotY = -armGeoSign * 0.42F - torsoRotY;
-                float sawRotZ = armGeoSign * 0.38F + vib * 0.5F;
-                rotX = Mth.lerp(sawBlend, rotX, sawRotX);
-                rotY = Mth.lerp(sawBlend, rotY, sawRotY);
-                rotZ = Mth.lerp(sawBlend, rotZ, sawRotZ);
+
+                // Single-arm 30-deg downward wide horizontal 155-deg cleave (over right shoulder u=0 -> center u~0.56 -> lower-left u=1)
+                float armRotX = (60.0F - 88.0F * u) * Mth.DEG_TO_RAD + embedPitchAdj;
+                float armRotY = mirror * (-2.0F + 16.0F * u) * Mth.DEG_TO_RAD + embedYawAdj;
+                float armRotZ = mirror * (-54.0F) * Mth.DEG_TO_RAD;
+
+                if (sawBlend > 0.01F) {
+                    float ramp = Mth.clamp(runtime.getChainRampClient(animatable.getEntityData()), 1.0F, 3.0F);
+                    float time = animatable.tickCount + partialTick;
+                    float amp = (0.022F + (ramp - 1.0F) * 0.014F) * sawBlend;
+                    armRotX += Mth.sin(time * 3.4F) * amp;
+                    armRotY += Mth.cos(time * 4.1F) * (amp * 0.65F);
+                    armRotZ += Mth.sin(time * 5.2F) * (amp * 0.55F);
+                }
+
+                rotX = Mth.lerp(weight, idleRotX, armRotX);
+                rotY = Mth.lerp(weight, idleRotY, armRotY);
+                rotZ = Mth.lerp(weight, idleRotZ, armRotZ);
             }
         } else if (weapon == MechWeaponKind.ARM_PILE_BUNKER) {
             float recoil = runtime.getInterpolatedRecoil(partialTick);
@@ -276,6 +309,7 @@ public class HeavyMechModel extends DefaultedEntityGeoModel<HeavyMechEntity> {
             float torsoRotX,
             float torsoRotY,
             float torsoRotZ,
+            boolean suppressChainAnim,
             float partialTick
     ) {
         boolean isRanged = weapon.isRangedArmWeapon();
@@ -290,8 +324,12 @@ public class HeavyMechModel extends DefaultedEntityGeoModel<HeavyMechEntity> {
         this.setBoneHidden(side + "_pile_bunker", weapon != MechWeaponKind.ARM_PILE_BUNKER);
 
         boolean isChainfist = weapon == MechWeaponKind.ARM_CHAINFIST;
-        float bladeJitterZ = 0.0F;
+        float wristRotX = 0.0F;
+        float bladeJitterX = 0.0F;
         float bladeJitterY = 0.0F;
+        float bladeJitterZ = 0.0F;
+        float bladeRotX = 0.0F;
+        float bladeRotZ = 0.0F;
         if (isChainfist) {
             float spin = runtime.getInterpolatedBarrelSpin(partialTick);
             float phase = ((spin / Mth.TWO_PI) % 1.0F + 1.0F) % 1.0F;
@@ -300,12 +338,22 @@ public class HeavyMechModel extends DefaultedEntityGeoModel<HeavyMechEntity> {
             this.setBoneRotX(side + "_chainfist_sprocket_front", spin);
             this.setBoneRotX(side + "_chainfist_sprocket_rear", spin);
 
-            float sawBlend = runtime.getInterpolatedChainSawBlend(partialTick);
-            if (sawBlend > 0.05F) {
-                float ramp = Mth.clamp(runtime.getChainRampClient(animatable.getEntityData()), 1.0F, 3.0F);
-                float jitterScale = (0.35F + (ramp - 1.0F) * 0.20F) * sawBlend;
-                bladeJitterZ = Mth.sin((animatable.tickCount + partialTick) * 2.6F) * jitterScale;
-                bladeJitterY = Mth.cos((animatable.tickCount + partialTick) * 3.1F) * (jitterScale * 0.45F);
+            if (!suppressChainAnim) {
+                float weight = runtime.getInterpolatedChainPoseWeight(partialTick);
+                float u = runtime.getInterpolatedChainArcU(partialTick);
+                wristRotX = Mth.lerp(weight, 0.0F, (8.0F - 16.0F * u) * Mth.DEG_TO_RAD);
+
+                float sawBlend = runtime.getInterpolatedChainSawBlend(partialTick);
+                if (sawBlend > 0.02F) {
+                    float ramp = Mth.clamp(runtime.getChainRampClient(animatable.getEntityData()), 1.0F, 3.0F);
+                    float time = animatable.tickCount + partialTick;
+                    float scale = (0.32F + (ramp - 1.0F) * 0.18F) * sawBlend;
+                    bladeJitterX = Mth.sin(time * 4.7F) * (scale * 0.35F);
+                    bladeJitterY = Mth.cos(time * 3.9F) * (scale * 0.45F);
+                    bladeJitterZ = Mth.sin(time * 3.1F) * scale;
+                    bladeRotX = Mth.cos(time * 5.3F) * (0.028F * sawBlend);
+                    bladeRotZ = Mth.sin(time * 6.1F) * (0.032F * sawBlend);
+                }
             }
         } else {
             this.setBonePosZ(side + "_chain_teeth_top", 0.0F);
@@ -313,8 +361,23 @@ public class HeavyMechModel extends DefaultedEntityGeoModel<HeavyMechEntity> {
             this.setBoneRotX(side + "_chainfist_sprocket_front", 0.0F);
             this.setBoneRotX(side + "_chainfist_sprocket_rear", 0.0F);
         }
-        this.setBonePosZ(side + "_chainfist_blade", bladeJitterZ);
-        this.setBonePosY(side + "_chainfist_blade", bladeJitterY);
+
+        GeoBone wristBone = this.getAnimationProcessor().getBone(side + "_chainfist");
+        if (wristBone != null) {
+            wristBone.setRotX(wristRotX);
+            wristBone.setRotY(0.0F);
+            wristBone.setRotZ(0.0F);
+        }
+
+        GeoBone bladeBone = this.getAnimationProcessor().getBone(side + "_chainfist_blade");
+        if (bladeBone != null) {
+            bladeBone.setPosX(bladeJitterX);
+            bladeBone.setPosY(bladeJitterY);
+            bladeBone.setPosZ(bladeJitterZ);
+            bladeBone.setRotX(bladeRotX);
+            bladeBone.setRotY(0.0F);
+            bladeBone.setRotZ(bladeRotZ);
+        }
 
         float spikeThrustPx = (weapon == MechWeaponKind.ARM_PILE_BUNKER)
                 ? -runtime.getInterpolatedRecoil(partialTick) * 9.5F
@@ -369,24 +432,19 @@ public class HeavyMechModel extends DefaultedEntityGeoModel<HeavyMechEntity> {
             float pitchDeg,
             float recoilPx,
             float torsoRotX,
-            float torsoRotY
+            float torsoRotY,
+            float torsoRotZ
     ) {
         GeoBone turret = this.getAnimationProcessor().getBone(turretBoneName);
         if (turret != null) {
             turret.setRotY(-effectiveRelYawDeg * Mth.DEG_TO_RAD - torsoRotY);
+            turret.setRotZ(-torsoRotZ);
         }
         GeoBone elev = this.getAnimationProcessor().getBone(pitchBoneName);
         if (elev != null) {
             elev.setRotX(-pitchDeg * Mth.DEG_TO_RAD - torsoRotX);
         }
         this.setBonePosZ(recoilBoneName, recoilPx);
-    }
-
-    private void setBonePosY(String boneName, float posY) {
-        GeoBone bone = this.getAnimationProcessor().getBone(boneName);
-        if (bone != null) {
-            bone.setPosY(posY);
-        }
     }
 
     private void setBonePosZ(String boneName, float posZ) {

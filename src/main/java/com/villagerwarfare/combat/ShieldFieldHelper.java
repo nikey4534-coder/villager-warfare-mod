@@ -23,13 +23,13 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Coordinates the 3.0-block radius energy dome projected by a Heavy Mech's Shoulder Shield Generator:
+ * Coordinates the 5.0-block radius energy dome projected by a Heavy Mech's Shoulder Shield Generator:
  * intercepts hostile ranged hitscan rays, ballistic/missile projectiles, explosion splash, and vanilla
- * ranged damage originating outside the 3.0-block perimeter while allowing outgoing allied fire and
- * close-quarters enemies inside the 3.0-block radius to bypass freely.
+ * ranged damage originating outside the 5.0-block perimeter while allowing outgoing allied fire and
+ * close-quarters enemies inside the 5.0-block radius to bypass freely.
  */
 public final class ShieldFieldHelper {
-    public static final double SHIELD_RADIUS = 3.0D;
+    public static final double SHIELD_RADIUS = 5.0D;
     public static final double SHIELD_RADIUS_SQR = SHIELD_RADIUS * SHIELD_RADIUS;
     public static final double DOME_CENTER_Y_OFFSET = 0.25D;
 

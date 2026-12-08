@@ -86,8 +86,8 @@
   "mech_weapon.villagerwarfare.mech_arm_pile_bunker.role": "AP Spike · 46 Execute",
   "mech_weapon.villagerwarfare.mech_arm_pile_bunker.stats": "46 Pierce/76t | Bypasses shields, prioritizes heavies",
   "mech_weapon.villagerwarfare.mech_shoulder_shield_generator.short": "Shield Gen",
-  "mech_weapon.villagerwarfare.mech_shoulder_shield_generator.role": "3m Team Ranged Dome",
-  "mech_weapon.villagerwarfare.mech_shoulder_shield_generator.stats": "220 Battery | Blocks ranged shots & blast from >3m",
+  "mech_weapon.villagerwarfare.mech_shoulder_shield_generator.role": "5m Team Ranged Dome",
+  "mech_weapon.villagerwarfare.mech_shoulder_shield_generator.stats": "220 Battery | Blocks ranged shots & blast from >5m",
   "slot.villagerwarfare.mech_arm": "Universal Arm Hardpoint (L/R)",
   "slot.villagerwarfare.mech_shoulder": "Left Shoulder Hardpoint",
   "slot.villagerwarfare.mech_right_arm": "R.Arm",
@@ -98,7 +98,7 @@
   "tooltip.villagerwarfare.mech_arm_melee_hint": "Melee Arm: Independent per-arm CD with staggered heavy strikes",
   "tooltip.villagerwarfare.shield_battery": "Battery Charge: %s / %s",
   "tooltip.villagerwarfare.shield_battery_empty": "Battery Depleted (0 / %s) - No auto-recharge",
-  "tooltip.villagerwarfare.shield_field_rules": "Dome protects allies within 3m; close CQC (<3m) & AT ordnance counter it",
+  "tooltip.villagerwarfare.shield_field_rules": "Dome protects allies within 5m; close CQC (<5m) & AT ordnance counter it",
   "tooltip.villagerwarfare.shield_recharge_hint": "Craft with Redstone (+30) or Redstone Block (full) to recharge",
   "tooltip.villagerwarfare.mech_weapon_usage": "Aim at a Heavy Mech and press E to install in the Modification Bay",
   "screen.villagerwarfare.mech_mod": "Heavy Mech Modification Bay",
@@ -205,5 +205,10 @@
   "tooltip.villagerwarfare.weapon_structure_penalty": "Structure Penalty: Only 10%% damage vs Structures",
   "tooltip.villagerwarfare.tenacity_structure": "Control Immunity: Immune to knockback, control debuffs & freezing",
   "tooltip.villagerwarfare.tenacity_armored": "Armored Tenacity: Anti-launch, strong knockback resist, -50%% CC & freeze",
-  "tooltip.villagerwarfare.tenacity_mechanical": "Mechanical Immunity: Immune to biological toxins & freezing"
+  "tooltip.villagerwarfare.tenacity_mechanical": "Mechanical Immunity: Immune to biological toxins & freezing",
+  "subtitles.villagerwarfare.entity.heavy_mech.chainfist_sweep": "Heavy Chainfist: Cleave",
+  "subtitles.villagerwarfare.entity.heavy_mech.chainfist_bite": "Heavy Chainfist: Armor Bite",
+  "subtitles.villagerwarfare.entity.heavy_mech.chainfist_saw": "Heavy Chainfist: Grinding Saw",
+  "subtitles.villagerwarfare.entity.heavy_mech.chainfist_winddown": "Heavy Chainfist: Engine Wind-Down",
+  "subtitles.villagerwarfare.entity.heavy_mech.chainfist_rev": "Heavy Chainfist: High-RPM Rev"
 }

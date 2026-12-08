@@ -6,6 +6,8 @@ import com.villagerwarfare.entity.common.Faction;
 import com.villagerwarfare.entity.common.IFactionUnit;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.function.BiPredicate;
+import java.util.function.BooleanSupplier;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -25,8 +27,14 @@ public class FactionNearestTargetGoal extends Goal {
     private final Mob mob;
     private final double range;
     private final TargetPreference preference;
+    private final int retargetIntervalTicks;
+    @Nullable
+    private final BooleanSupplier shouldRetarget;
+    @Nullable
+    private final BiPredicate<LivingEntity, LivingEntity> acceptRetarget;
     private int scanCooldown = 0;
     private int fallbackReevalTicks = 0;
+    private long lastRetargetGameTime = Long.MIN_VALUE;
     @Nullable
     private LivingEntity pendingTarget;
 
@@ -35,9 +43,23 @@ public class FactionNearestTargetGoal extends Goal {
     }
 
     public FactionNearestTargetGoal(Mob mob, double range, TargetPreference preference) {
+        this(mob, range, preference, 0, null, null);
+    }
+
+    public FactionNearestTargetGoal(
+            Mob mob,
+            double range,
+            TargetPreference preference,
+            int retargetIntervalTicks,
+            @Nullable BooleanSupplier shouldRetarget,
+            @Nullable BiPredicate<LivingEntity, LivingEntity> acceptRetarget
+    ) {
         this.mob = mob;
         this.range = range;
         this.preference = preference;
+        this.retargetIntervalTicks = Math.max(0, retargetIntervalTicks);
+        this.shouldRetarget = shouldRetarget;
+        this.acceptRetarget = acceptRetarget;
         this.setFlags(EnumSet.of(Flag.TARGET));
     }
 
@@ -69,6 +91,21 @@ public class FactionNearestTargetGoal extends Goal {
         } else {
             this.fallbackReevalTicks = 0;
         }
+        if (this.retargetIntervalTicks > 0
+                && (this.shouldRetarget == null || this.shouldRetarget.getAsBoolean())) {
+            long now = this.mob.level().getGameTime();
+            if (this.lastRetargetGameTime == Long.MIN_VALUE) {
+                this.lastRetargetGameTime = now;
+            } else if (now - this.lastRetargetGameTime >= this.retargetIntervalTicks) {
+                this.lastRetargetGameTime = now;
+                LivingEntity refreshed = this.findBestHostile();
+                if (refreshed != null
+                        && refreshed != target
+                        && (this.acceptRetarget == null || this.acceptRetarget.test(target, refreshed))) {
+                    this.mob.setTarget(refreshed);
+                }
+            }
+        }
         return true;
     }
 
@@ -76,6 +113,7 @@ public class FactionNearestTargetGoal extends Goal {
     public void start() {
         this.mob.setTarget(this.pendingTarget);
         this.fallbackReevalTicks = 0;
+        this.lastRetargetGameTime = this.mob.level().getGameTime();
         super.start();
     }
 
@@ -83,6 +121,10 @@ public class FactionNearestTargetGoal extends Goal {
     public void stop() {
         this.pendingTarget = null;
         this.fallbackReevalTicks = 0;
+        this.lastRetargetGameTime = Long.MIN_VALUE;
+        if (this.retargetIntervalTicks > 0) {
+            this.scanCooldown = 0;
+        }
         this.mob.setTarget(null);
     }
 

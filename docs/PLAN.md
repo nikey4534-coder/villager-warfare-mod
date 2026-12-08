@@ -66,6 +66,7 @@
 6. **抛物线弹道解算（AI 瞄准）**：服务端根据水平距离、高度差、初速与重力求解发射仰角；对移动目标按估算飞行时间叠加一阶提前量预判。
 7. **通用攻击朝向限制（严禁背身攻击）**：所有非独立炮塔单位（步兵、防爆盾兵、重装机甲等）在发动任何近战或远程攻击前，必须通过 `CombatFacingGuard.turnBodyTowardTarget()` 同步转向（`yRot` / `yBodyRot` / `yHeadRot`）并通过 `CombatFacingGuard.isFacingTarget()` 校验正面夹角（默认远程 `≤ 22°`、近战 `≤ 35°`）；拥有独立旋转炮塔的炮塔/坦克/舰艇则通过炮塔偏航与俯仰对齐判定开火，杜绝任何背身开枪或背身近战。
 8. **步枪类玩家枪械腰射散布规范**：所有步枪类玩家手持枪械必须使用高腰射扩散基准（`ShellStats.RIFLE_HIP_SPREAD_DEGREES = 14.0F` / `IFirearmItem.RIFLE_DEFAULT_HIP_SPREAD_DEGREES`，在 `0.45` 高斯偏移下 5 格内腰射有效、5 格以外命中率明显下滑），且光学瞄具的散布减免仅在开镜瞄准（`ads == true`）时生效，不降低腰射散布，以突显加装瞄具与右键开镜的战术价值。
+9. **重装机甲通用近战优先级规范（`MechMeleePolicy`）**：所有重装机甲实体的近战攻击必须采用两阶段优先级调度——先调度所有已挂载近战武器（`MechWeaponKind.isMeleeArmWeapon()`）；空手攻击（`MechWeaponKind.NONE`）优先级最低，仅当已挂载的所有近战武器均处于纯冷却状态（未就绪且未正在执行起手/劈砍/持续切削等动作，见 `MechMeleePolicy.isBareHandUnlocked`）时才解锁执行。
 
 ### 3. 推荐代码抽象
 - **`BaseShellEntity`**：通用弹道基类（防穿模射线、重力/阻力、友军过滤、无敌帧绕过、最长存活时间防内存泄漏、命中回调）。

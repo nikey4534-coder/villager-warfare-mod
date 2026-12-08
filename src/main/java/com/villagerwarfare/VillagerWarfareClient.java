@@ -17,6 +17,8 @@ import com.villagerwarfare.client.renderer.ShieldVillagerRenderer;
 import com.villagerwarfare.client.renderer.ShotgunVillagerRenderer;
 import com.villagerwarfare.client.screen.MechModScreen;
 import com.villagerwarfare.client.screen.WeaponModScreen;
+import com.villagerwarfare.client.sound.ChainfistRevSoundInstance;
+import com.villagerwarfare.client.sound.ChainfistSawSoundInstance;
 import com.villagerwarfare.client.tooltip.UnitTagTooltipHandler;
 import com.villagerwarfare.item.AssaultRifleItem;
 import com.villagerwarfare.network.S2CMachineDestructionPayload;
@@ -53,10 +55,13 @@ public final class VillagerWarfareClient {
         S2CTracerPayload.setClientHandler(ClientTracerManager::handleTracerPayload);
         NeoForge.EVENT_BUS.addListener(ClientTracerManager::onClientTick);
         NeoForge.EVENT_BUS.addListener(ClientTracerManager::onRenderLevelStage);
+        NeoForge.EVENT_BUS.addListener(ChainfistRevSoundInstance::onClientTick);
+        NeoForge.EVENT_BUS.addListener(ChainfistSawSoundInstance::onClientTick);
 
         S2CMachineDestructionPayload.setClientHandler(ClientDebrisManager::handleDestruction);
         NeoForge.EVENT_BUS.addListener(ClientDebrisManager::onClientTick);
         NeoForge.EVENT_BUS.addListener(ClientDebrisManager::onRenderLevelStage);
+        NeoForge.EVENT_BUS.addListener(HeavyMechRenderer::onRenderLevelStage);
 
         NeoForge.EVENT_BUS.addListener(ClientInputHandler::onInteractionKeyTriggered);
         NeoForge.EVENT_BUS.addListener(ClientInputHandler::onClientTickPre);

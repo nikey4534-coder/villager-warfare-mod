@@ -1,2 +1,33 @@
 {
+  "entity.heavy_mech.chainfist_sweep": {
+    "subtitle": "subtitles.villagerwarfare.entity.heavy_mech.chainfist_sweep",
+    "sounds": [
+      "villagerwarfare:entity/heavy_mech/chainfist_sweep_1",
+      "villagerwarfare:entity/heavy_mech/chainfist_sweep_2"
+    ]
+  },
+  "entity.heavy_mech.chainfist_bite": {
+    "subtitle": "subtitles.villagerwarfare.entity.heavy_mech.chainfist_bite",
+    "sounds": [
+      "villagerwarfare:entity/heavy_mech/chainfist_bite"
+    ]
+  },
+  "entity.heavy_mech.chainfist_saw": {
+    "subtitle": "subtitles.villagerwarfare.entity.heavy_mech.chainfist_saw",
+    "sounds": [
+      "villagerwarfare:entity/heavy_mech/chainfist_saw_loop"
+    ]
+  },
+  "entity.heavy_mech.chainfist_winddown": {
+    "subtitle": "subtitles.villagerwarfare.entity.heavy_mech.chainfist_winddown",
+    "sounds": [
+      "villagerwarfare:entity/heavy_mech/chainfist_winddown"
+    ]
+  },
+  "entity.heavy_mech.chainfist_rev": {
+    "subtitle": "subtitles.villagerwarfare.entity.heavy_mech.chainfist_rev",
+    "sounds": [
+      "villagerwarfare:entity/heavy_mech/chainfist_rev_loop"
+    ]
+  }
 }

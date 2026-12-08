@@ -21,7 +21,7 @@ public enum MechWeaponKind {
     ARM_CHAINFIST((byte) 7, MechSlotType.ARM_WEAPON, "mech_arm_chainfist", 4.4D, 3.1D, false),
     ARM_SEISMIC_HAMMER((byte) 8, MechSlotType.ARM_WEAPON, "mech_arm_seismic_hammer", 4.2D, 3.0D, false),
     ARM_PILE_BUNKER((byte) 9, MechSlotType.ARM_WEAPON, "mech_arm_pile_bunker", 3.8D, 2.9D, false),
-    SHOULDER_SHIELD_GENERATOR((byte) 10, MechSlotType.SHOULDER_WEAPON, "mech_shoulder_shield_generator", 3.0D, 0.0D, false);
+    SHOULDER_SHIELD_GENERATOR((byte) 10, MechSlotType.SHOULDER_WEAPON, "mech_shoulder_shield_generator", 5.0D, 0.0D, false);
 
     public static final WeaponDamageProfile CHAINFIST_DAMAGE_PROFILE = WeaponDamageProfile.builder()
             .melee()

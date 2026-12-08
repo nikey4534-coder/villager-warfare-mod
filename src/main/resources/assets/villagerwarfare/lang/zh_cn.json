@@ -86,8 +86,8 @@
   "mech_weapon.villagerwarfare.mech_arm_pile_bunker.role": "单体破盾 · 46 穿甲",
   "mech_weapon.villagerwarfare.mech_arm_pile_bunker.stats": "46 穿刺/76 tick | 穿盾处决重甲，防打空优先选重甲",
   "mech_weapon.villagerwarfare.mech_shoulder_shield_generator.short": "护盾发生器",
-  "mech_weapon.villagerwarfare.mech_shoulder_shield_generator.role": "3 格团队防远程力场",
-  "mech_weapon.villagerwarfare.mech_shoulder_shield_generator.stats": "220 点电池容量 | 阻挡 3 格圈外弹丸与爆炸溅射",
+  "mech_weapon.villagerwarfare.mech_shoulder_shield_generator.role": "5 格团队防远程力场",
+  "mech_weapon.villagerwarfare.mech_shoulder_shield_generator.stats": "220 点电池容量 | 阻挡 5 格圈外弹丸与爆炸溅射",
   "slot.villagerwarfare.mech_arm": "通用手臂武器槽（左/右臂互通）",
   "slot.villagerwarfare.mech_shoulder": "左肩重武装槽",
   "slot.villagerwarfare.mech_right_arm": "右臂",
@@ -98,7 +98,7 @@
   "tooltip.villagerwarfare.mech_arm_melee_hint": "近战武装：与副手各自独立冷却，重击自动错峰交替",
   "tooltip.villagerwarfare.shield_battery": "电池电量：%s / %s",
   "tooltip.villagerwarfare.shield_battery_empty": "电池耗尽（0 / %s）— 护盾已停机，不会自动恢复",
-  "tooltip.villagerwarfare.shield_field_rules": "力场：遮护 3 格内友军，圈内近战/贴脸及重炮高耗电克制",
+  "tooltip.villagerwarfare.shield_field_rules": "力场：遮护 5 格内友军，圈内近战/贴脸及重炮高耗电克制",
   "tooltip.villagerwarfare.shield_recharge_hint": "充电：工作台/合成格搭配红石粉(+30)或红石块(回满)充能",
   "tooltip.villagerwarfare.mech_weapon_usage": "准星对准重装铁傀儡按 E 打开改装界面拖入装配",
   "screen.villagerwarfare.mech_mod": "重装机甲武装整备台",
@@ -205,5 +205,10 @@
   "tooltip.villagerwarfare.weapon_structure_penalty": "建筑衰减：无反重甲/反建筑特性，对建筑仅造成 10%% 伤害",
   "tooltip.villagerwarfare.tenacity_structure": "控制免疫：完全免疫击退位移、控制减益与细雪冻结",
   "tooltip.villagerwarfare.tenacity_armored": "重甲韧性：免疫浮空，击退锐减，控制与冻结持续 -50%%",
-  "tooltip.villagerwarfare.tenacity_mechanical": "机械免疫：免疫生物毒素减益与细雪冻结"
+  "tooltip.villagerwarfare.tenacity_mechanical": "机械免疫：免疫生物毒素减益与细雪冻结",
+  "subtitles.villagerwarfare.entity.heavy_mech.chainfist_sweep": "重型链锯拳：横扫",
+  "subtitles.villagerwarfare.entity.heavy_mech.chainfist_bite": "重型链锯拳：啃咬锁定",
+  "subtitles.villagerwarfare.entity.heavy_mech.chainfist_saw": "重型链锯拳：持续锯切",
+  "subtitles.villagerwarfare.entity.heavy_mech.chainfist_winddown": "重型链锯拳：链齿减速",
+  "subtitles.villagerwarfare.entity.heavy_mech.chainfist_rev": "重型链锯拳：高速空转"
 }
