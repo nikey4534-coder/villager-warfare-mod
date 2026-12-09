@@ -19,7 +19,7 @@
 ### 待开发任务
 
 #### 1. `[TODO-MECH-01]` 堡垒机甲（Bastion Mech）
-- **状态**：已接取
+- **状态**：已完成（`BastionMechEntity` / `AbstractModularMechEntity` / `MechChassisSpec` / 4 款背部专属架设武器已落地并通过编译与资源校验）
 - **单位定位**：重型火力堡垒与正面阵地推进核心（相较通用型机甲更厚重、建造成本更高）。
 - **核心设计指标**：
   - **生存与成本**：生命值、护甲值、护甲韧性高于通用型机甲，部署/合成成本更高；保留 `armored`、`mechanical`、`mech` 标签体系，完整接入 `ControlTenacityHelper` 控制韧性。

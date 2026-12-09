@@ -2,15 +2,14 @@ package com.villagerwarfare.entity.mech;
 
 import com.villagerwarfare.ai.FactionNearestTargetGoal;
 import com.villagerwarfare.combat.AoETargetingHelper;
-import com.villagerwarfare.combat.ArmorShredHelper;
 import com.villagerwarfare.combat.BallisticsMath;
-import com.villagerwarfare.combat.BleedingMobEffect;
+import com.villagerwarfare.combat.ChainfistBehavior;
 import com.villagerwarfare.combat.CombatFacingGuard;
 import com.villagerwarfare.combat.ControlTenacityHelper;
+import com.villagerwarfare.combat.IChainfistWielder;
 import com.villagerwarfare.combat.MachineDestructionHelper;
 import com.villagerwarfare.combat.MechMeleePolicy;
 import com.villagerwarfare.combat.RaycastHelper;
-import com.villagerwarfare.combat.ShieldFieldHelper;
 import com.villagerwarfare.combat.UnitTag;
 import com.villagerwarfare.combat.UnitTagHelper;
 import com.villagerwarfare.config.ModServerConfig;
@@ -19,14 +18,12 @@ import com.villagerwarfare.entity.common.IFactionUnit;
 import com.villagerwarfare.entity.projectile.BaseShellEntity;
 import com.villagerwarfare.entity.projectile.GuidedMissileEntity;
 import com.villagerwarfare.entity.projectile.ShellStats;
+import com.villagerwarfare.item.mech.MechChassisSpec;
 import com.villagerwarfare.item.mech.MechSlotType;
-import com.villagerwarfare.item.mech.MechWeaponItem;
 import com.villagerwarfare.item.mech.MechWeaponKind;
-import com.villagerwarfare.menu.MechModMenu;
 import com.villagerwarfare.network.S2CMachineDestructionPayload;
 import com.villagerwarfare.registry.ModDamageTypes;
 import com.villagerwarfare.registry.ModParticles;
-import com.villagerwarfare.registry.ModSounds;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -35,28 +32,23 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
-import net.minecraft.world.Container;
-import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
@@ -64,9 +56,7 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -76,7 +66,6 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jetbrains.annotations.Nullable;
-import software.bernie.geckolib.animatable.GeoEntity;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.animation.AnimatableManager;
 import software.bernie.geckolib.animation.AnimationController;
@@ -92,7 +81,7 @@ import software.bernie.geckolib.util.GeckoLibUtil;
  * conditional 120° frontal melee slam (disabled when both arms mount ranged weapons), and
  * probabilistic weapon salvage drops upon mechanical destruction.
  */
-public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactionUnit {
+public class HeavyMechEntity extends AbstractModularMechEntity {
     public static final int SLOT_RIGHT_ARM = 0;
     public static final int SLOT_LEFT_ARM = 1;
     public static final int SLOT_LEFT_SHOULDER = 2;
@@ -104,21 +93,13 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
     public static final byte MISSILE_PHASE_FIRING = 3;
     public static final byte MISSILE_PHASE_STOWING = 4;
 
-    public static final byte CHAIN_STATE_IDLE = 0;
-    public static final byte CHAIN_STATE_WINDUP = 1;
-    public static final byte CHAIN_STATE_CLEAVING = 2;
-    public static final byte CHAIN_STATE_SAWING = 3;
-    public static final byte CHAIN_STATE_FOLLOWTHROUGH = 4;
+    public static final byte CHAIN_STATE_IDLE = ChainfistBehavior.STATE_IDLE;
+    public static final byte CHAIN_STATE_WINDUP = ChainfistBehavior.STATE_WINDUP;
+    public static final byte CHAIN_STATE_CLEAVING = ChainfistBehavior.STATE_CLEAVING;
+    public static final byte CHAIN_STATE_SAWING = ChainfistBehavior.STATE_SAWING;
+    public static final byte CHAIN_STATE_FOLLOWTHROUGH = ChainfistBehavior.STATE_FOLLOWTHROUGH;
 
     private static final float MAX_POD_ELEV_RAD = 38.0F * Mth.DEG_TO_RAD;
-    private static final double MOD_INTERACT_MAX_DIST = 7.5D;
-
-    private static final EntityDataAccessor<Integer> DATA_FACTION =
-            SynchedEntityData.defineId(HeavyMechEntity.class, EntityDataSerializers.INT);
-    private static final EntityDataAccessor<Boolean> DATA_UNDER_MODIFICATION =
-            SynchedEntityData.defineId(HeavyMechEntity.class, EntityDataSerializers.BOOLEAN);
-    private static final EntityDataAccessor<Float> DATA_BODY_YAW =
-            SynchedEntityData.defineId(HeavyMechEntity.class, EntityDataSerializers.FLOAT);
 
     private static final EntityDataAccessor<Byte> DATA_RIGHT_ARM_WEAPON =
             SynchedEntityData.defineId(HeavyMechEntity.class, EntityDataSerializers.BYTE);
@@ -179,16 +160,6 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
             SynchedEntityData.defineId(HeavyMechEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> DATA_SHOULDER_CHARGING =
             SynchedEntityData.defineId(HeavyMechEntity.class, EntityDataSerializers.BOOLEAN);
-    private static final EntityDataAccessor<Boolean> DATA_SHIELD_ACTIVE =
-            SynchedEntityData.defineId(HeavyMechEntity.class, EntityDataSerializers.BOOLEAN);
-    private static final EntityDataAccessor<Integer> DATA_SHIELD_BATTERY =
-            SynchedEntityData.defineId(HeavyMechEntity.class, EntityDataSerializers.INT);
-    private static final EntityDataAccessor<Integer> DATA_SHIELD_MAX_BATTERY =
-            SynchedEntityData.defineId(HeavyMechEntity.class, EntityDataSerializers.INT);
-    private static final EntityDataAccessor<Integer> DATA_SHIELD_HIT_SEQ =
-            SynchedEntityData.defineId(HeavyMechEntity.class, EntityDataSerializers.INT);
-    private static final EntityDataAccessor<Boolean> DATA_COMBAT_TARGET_LOCKED =
-            SynchedEntityData.defineId(HeavyMechEntity.class, EntityDataSerializers.BOOLEAN);
 
     private static final RawAnimation IDLE_ANIM = RawAnimation.begin().thenLoop("animation.heavy_mech.idle");
     private static final RawAnimation FIRE_GATLING_ANIM = RawAnimation.begin().thenLoop("animation.heavy_mech.fire_gatling");
@@ -242,19 +213,6 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
     private static final int MELEE_TARGET_REFRESH_TICKS = 10;
     private static final double MELEE_AOE_RANGE = 4.4D;
     private static final double MELEE_CONE_COS_HALF = 0.5D; // cos(60°) -> full 120° frontal fan
-    private static final double CHAINFIST_RANGE = MELEE_AOE_RANGE;
-    private static final double CHAINFIST_CLEAVE_CONE_COS_HALF = Math.cos(Math.toRadians(75.0D)); // full 150° wide horizontal fan
-    private static final float CHAINFIST_SWEEP_DAMAGE = 12.0F;
-    private static final int CHAINFIST_SWEEP_COOLDOWN_TICKS = 16;
-    private static final int CHAINFIST_WINDUP_TICKS = 7;
-    private static final int CHAINFIST_CLEAVE_TOTAL_TICKS = 11;
-    private static final int CHAINFIST_CLEAVE_IMPACT_REMAINING = 8;
-    private static final int CHAINFIST_FOLLOWTHROUGH_TICKS = 9;
-    private static final float CHAINFIST_SAW_BASE_DAMAGE = 5.5F;
-    private static final int CHAINFIST_INTERVAL_TICKS = 4;
-    private static final float CHAINFIST_SAW_RAMP_PER_HIT = 0.10F;
-    private static final float CHAINFIST_SAW_MAX_RAMP = 3.0F;
-    private static final float CHAINFIST_HEAVY_BITE_MIN_MAX_HP = 80.0F;
     private static final float SEISMIC_HAMMER_DAMAGE = 32.0F;
     private static final int SEISMIC_HAMMER_COOLDOWN_TICKS = 48;
     private static final double SEISMIC_HAMMER_RANGE = 4.2D;
@@ -264,10 +222,8 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
     private static final double PILE_BUNKER_RANGE = 3.8D;
     private static final int HEAVY_MELEE_STAGGER_TICKS = 12;
     private static final double HYBRID_MELEE_COMMIT_RANGE = 14.0D;
-    private static final int SHIELD_HOLD_TICKS = 100;
 
     private final AnimatableInstanceCache animCache = GeckoLibUtil.createInstanceCache(this);
-    private final SimpleContainer weaponInventory = new SimpleContainer(WEAPON_SLOT_COUNT);
 
     private final ArmRuntime rightArm = new ArmRuntime(
             1,
@@ -283,7 +239,9 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
             DATA_RIGHT_FIRE_SEQ,
             DATA_RIGHT_CHAIN_STATE,
             DATA_RIGHT_CHAIN_RAMP,
-            DATA_RIGHT_SAW_TARGET_ID
+            DATA_RIGHT_SAW_TARGET_ID,
+            () -> this.entityData,
+            () -> this.getRightArmWeapon() == MechWeaponKind.ARM_CHAINFIST
     );
 
     private final ArmRuntime leftArm = new ArmRuntime(
@@ -300,13 +258,12 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
             DATA_LEFT_FIRE_SEQ,
             DATA_LEFT_CHAIN_STATE,
             DATA_LEFT_CHAIN_RAMP,
-            DATA_LEFT_SAW_TARGET_ID
+            DATA_LEFT_SAW_TARGET_ID,
+            () -> this.entityData,
+            () -> this.getLeftArmWeapon() == MechWeaponKind.ARM_CHAINFIST
     );
 
     private boolean destructionTriggered = false;
-    private boolean syncingInventory = false;
-    @Nullable
-    private UUID activeModifierId = null;
     private boolean combatBodyLockActive = false;
     private float lockedCombatBodyYaw = 0.0F;
 
@@ -315,11 +272,6 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
     private int pendingMissileCooldown = MISSILE_COOLDOWN_TICKS;
     private int missileStowTimer = 0;
     private boolean closedDoorSoundPlayed = false;
-
-    private float prevSyncedBodyYaw = 0.0F;
-    private float syncedBodyYaw = 0.0F;
-    private boolean bodyYawInitialized = false;
-    private boolean inGuiPreview = false;
 
     private float prevLidOpenProgress = 0.0F;
     private float lidOpenProgress = 0.0F;
@@ -339,24 +291,29 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
     private float strideAmplitude = 0.0F;
     private int clientLeftMeleeTicks = 0;
     private int clientRightMeleeTicks = 0;
-    private int shieldActiveHoldTicks = 0;
-    private float shieldDrainRemainder = 0.0F;
-    private float prevShieldFieldAlpha = 0.0F;
-    private float shieldFieldAlpha = 0.0F;
-    private float prevShieldHitFlash = 0.0F;
-    private float shieldHitFlash = 0.0F;
-    private int lastShieldHitSeq = 0;
-    private float prevShieldCoreSpin = 0.0F;
-    private float shieldCoreSpin = 0.0F;
 
     public HeavyMechEntity(EntityType<? extends HeavyMechEntity> entityType, Level level) {
         super(entityType, level);
         this.xpReward = 24;
-        this.weaponInventory.addListener(this::onWeaponInventoryChanged);
+    }
+
+    @Override
+    public MechChassisSpec getChassisSpec() {
+        return MechChassisSpec.HEAVY_MECH;
+    }
+
+    @Override
+    public MechWeaponKind getSlotWeapon(int slotIndex) {
+        return switch (slotIndex) {
+            case SLOT_RIGHT_ARM -> this.getRightArmWeapon();
+            case SLOT_LEFT_ARM -> this.getLeftArmWeapon();
+            case SLOT_LEFT_SHOULDER -> this.getShoulderWeapon();
+            default -> MechWeaponKind.NONE;
+        };
     }
 
     public static AttributeSupplier.Builder createAttributes() {
-        return PathfinderMob.createMobAttributes()
+        return AbstractModularMechEntity.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 240.0D)
                 .add(Attributes.ARMOR, 18.0D)
                 .add(Attributes.ARMOR_TOUGHNESS, 6.0D)
@@ -369,10 +326,6 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
-        builder.define(DATA_FACTION, Faction.EMERALD.id());
-        builder.define(DATA_UNDER_MODIFICATION, false);
-        builder.define(DATA_BODY_YAW, 0.0F);
-
         builder.define(DATA_RIGHT_ARM_WEAPON, MechWeaponKind.NONE.id());
         builder.define(DATA_LEFT_ARM_WEAPON, MechWeaponKind.NONE.id());
         builder.define(DATA_SHOULDER_WEAPON, MechWeaponKind.NONE.id());
@@ -404,11 +357,6 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
         builder.define(DATA_SHOULDER_PITCH, 0.0F);
         builder.define(DATA_SHOULDER_FIRE_SEQ, 0);
         builder.define(DATA_SHOULDER_CHARGING, false);
-        builder.define(DATA_SHIELD_ACTIVE, false);
-        builder.define(DATA_SHIELD_BATTERY, 0);
-        builder.define(DATA_SHIELD_MAX_BATTERY, MechWeaponItem.SHIELD_MAX_BATTERY);
-        builder.define(DATA_SHIELD_HIT_SEQ, 0);
-        builder.define(DATA_COMBAT_TARGET_LOCKED, false);
     }
 
     @Override
@@ -444,10 +392,6 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
         ));
     }
 
-    public SimpleContainer getWeaponInventory() {
-        return this.weaponInventory;
-    }
-
     public MechWeaponKind getRightArmWeapon() {
         return MechWeaponKind.byId(this.entityData.get(DATA_RIGHT_ARM_WEAPON));
     }
@@ -460,6 +404,7 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
         return MechWeaponKind.byId(this.entityData.get(DATA_SHOULDER_WEAPON));
     }
 
+    @Override
     public boolean canUseMeleeSlam() {
         return !(this.getRightArmWeapon().isRangedArmWeapon() && this.getLeftArmWeapon().isRangedArmWeapon());
     }
@@ -470,20 +415,13 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
                 || this.getShoulderWeapon().isOffensiveShoulderWeapon();
     }
 
-    public boolean isChainfistSawingHeavyTarget() {
-        return this.isArmSawingHeavyTarget(this.rightArm, this.getRightArmWeapon())
-                || this.isArmSawingHeavyTarget(this.leftArm, this.getLeftArmWeapon());
+    @Override
+    public List<ChainfistBehavior.ArmChannel> getChainfistChannels() {
+        return List.of(this.rightArm.chainChannel, this.leftArm.chainChannel);
     }
 
-    private boolean isArmSawingHeavyTarget(ArmRuntime arm, MechWeaponKind kind) {
-        if (kind != MechWeaponKind.ARM_CHAINFIST || arm.sawTargetId == -1) {
-            return false;
-        }
-        Entity found = this.level().getEntity(arm.sawTargetId);
-        return found instanceof LivingEntity locked
-                && locked.isAlive()
-                && !locked.isSpectator()
-                && isHeavyChainfistBiteTarget(locked);
+    public boolean isChainfistSawingHeavyTarget() {
+        return this.isAnyChainfistSawingHeavyTarget();
     }
 
     private boolean shouldRefreshMeleeTarget() {
@@ -507,62 +445,8 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
                 || this.distanceToSqr(candidateTarget) <= commitRangeSqr;
     }
 
-    public boolean isUnderModification() {
-        return this.entityData.get(DATA_UNDER_MODIFICATION);
-    }
-
-    public boolean canBeModifiedBy(Player player) {
-        if (!this.isAlive() || this.isRemoved() || player.isSpectator()) {
-            return false;
-        }
-        if (player.isCreative()) {
-            return true;
-        }
-        return !this.getFaction().isHostileTo(IFactionUnit.resolveFaction(player));
-    }
-
-    public boolean tryBeginModification(ServerPlayer player) {
-        if (!this.canBeModifiedBy(player)) {
-            return false;
-        }
-        if (this.activeModifierId != null && !this.activeModifierId.equals(player.getUUID())) {
-            ServerPlayer existing = this.level().getServer() != null
-                    ? this.level().getServer().getPlayerList().getPlayer(this.activeModifierId)
-                    : null;
-            if (existing != null
-                    && existing.isAlive()
-                    && existing.distanceToSqr(this) <= MOD_INTERACT_MAX_DIST * MOD_INTERACT_MAX_DIST
-                    && existing.containerMenu instanceof MechModMenu menu
-                    && menu.getMech() == this) {
-                return false;
-            }
-        }
-        this.activeModifierId = player.getUUID();
-        this.entityData.set(DATA_UNDER_MODIFICATION, true);
-        this.enterMaintenanceStandby();
-        return true;
-    }
-
-    public void endModification(Player player) {
-        if (this.activeModifierId != null && this.activeModifierId.equals(player.getUUID())) {
-            this.activeModifierId = null;
-            this.entityData.set(DATA_UNDER_MODIFICATION, false);
-        }
-    }
-
-    public boolean isModifiedBy(Player player) {
-        return this.activeModifierId != null && this.activeModifierId.equals(player.getUUID());
-    }
-
-    private void clearModificationLock() {
-        this.activeModifierId = null;
-        this.entityData.set(DATA_UNDER_MODIFICATION, false);
-    }
-
-    private void enterMaintenanceStandby() {
-        this.getNavigation().stop();
-        Vec3 vel = this.getDeltaMovement();
-        this.setDeltaMovement(0.0D, vel.y, 0.0D);
+    @Override
+    protected void onEnterMaintenanceStandby() {
         this.rightArm.resetCombatState(this.entityData);
         this.leftArm.resetCombatState(this.entityData);
         this.entityData.set(DATA_SHOULDER_CHARGING, false);
@@ -571,10 +455,15 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
         }
     }
 
-    private void onWeaponInventoryChanged(Container container) {
-        if (this.syncingInventory || this.level().isClientSide) {
-            return;
-        }
+    @Override
+    protected void onRelaxGimbalsForMaintenance() {
+        this.relaxArmGimbal(this.rightArm);
+        this.relaxArmGimbal(this.leftArm);
+        this.relaxShoulderGimbal();
+    }
+
+    @Override
+    protected void onWeaponInventoryUpdated() {
         MechWeaponKind prevRight = this.getRightArmWeapon();
         MechWeaponKind prevLeft = this.getLeftArmWeapon();
         MechWeaponKind prevShoulder = this.getShoulderWeapon();
@@ -602,115 +491,6 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
             this.pendingMissileCooldown = MISSILE_COOLDOWN_TICKS;
             this.missileStowTimer = 0;
         }
-        this.syncShieldBatteryFromInventory();
-    }
-
-    private void syncShieldBatteryFromInventory() {
-        ItemStack shoulderStack = this.weaponInventory.getItem(SLOT_LEFT_SHOULDER);
-        if (MechWeaponItem.isShieldGeneratorStack(shoulderStack)) {
-            int max = MechWeaponItem.getShieldMaxBattery(shoulderStack);
-            int cur = MechWeaponItem.getShieldBattery(shoulderStack);
-            this.entityData.set(DATA_SHIELD_MAX_BATTERY, max);
-            this.entityData.set(DATA_SHIELD_BATTERY, cur);
-            if (cur <= 0) {
-                this.shieldActiveHoldTicks = 0;
-                this.entityData.set(DATA_SHIELD_ACTIVE, false);
-            }
-        } else {
-            this.entityData.set(DATA_SHIELD_MAX_BATTERY, MechWeaponItem.SHIELD_MAX_BATTERY);
-            this.entityData.set(DATA_SHIELD_BATTERY, 0);
-            this.shieldActiveHoldTicks = 0;
-            this.shieldDrainRemainder = 0.0F;
-            this.entityData.set(DATA_SHIELD_ACTIVE, false);
-        }
-    }
-
-    public boolean canInterceptWithShield() {
-        return this.isAlive()
-                && !this.isUnderModification()
-                && this.getShoulderWeapon() == MechWeaponKind.SHOULDER_SHIELD_GENERATOR
-                && this.getShieldBattery() > 0;
-    }
-
-    public void absorbShieldEnergyDamage(
-            ServerLevel serverLevel,
-            float rawDrain,
-            Vec3 impactPos,
-            @Nullable Entity attacker
-    ) {
-        if (!this.canInterceptWithShield() || rawDrain <= 0.0F) {
-            return;
-        }
-        ItemStack shieldStack = this.weaponInventory.getItem(SLOT_LEFT_SHOULDER);
-        if (!MechWeaponItem.isShieldGeneratorStack(shieldStack)) {
-            return;
-        }
-
-        this.shieldActiveHoldTicks = SHIELD_HOLD_TICKS;
-        this.entityData.set(DATA_SHIELD_ACTIVE, true);
-
-        if (this.getTarget() == null && attacker != null) {
-            Entity rootAttacker = IFactionUnit.rootEntity(attacker);
-            if (rootAttacker instanceof LivingEntity living && living.isAlive() && !living.isSpectator()) {
-                if (this.getFaction().isHostileTo(IFactionUnit.resolveFaction(living))) {
-                    this.setTarget(living);
-                }
-            }
-        }
-
-        float totalDrain = Math.max(0.0F, rawDrain) + this.shieldDrainRemainder;
-        int wholeDrain = (int) Math.floor(totalDrain);
-        if (wholeDrain <= 0 && totalDrain >= 0.5F) {
-            wholeDrain = 1;
-            this.shieldDrainRemainder = 0.0F;
-        } else {
-            this.shieldDrainRemainder = totalDrain - wholeDrain;
-        }
-
-        int curBattery = MechWeaponItem.getShieldBattery(shieldStack);
-        int nextBattery = Math.max(0, curBattery - wholeDrain);
-        if (nextBattery != curBattery) {
-            this.syncingInventory = true;
-            try {
-                MechWeaponItem.setShieldBattery(shieldStack, nextBattery);
-                this.weaponInventory.setChanged();
-            } finally {
-                this.syncingInventory = false;
-            }
-            this.entityData.set(DATA_SHIELD_BATTERY, nextBattery);
-        }
-        this.entityData.set(DATA_SHIELD_HIT_SEQ, this.entityData.get(DATA_SHIELD_HIT_SEQ) + 1);
-
-        serverLevel.sendParticles(ParticleTypes.ELECTRIC_SPARK, impactPos.x, impactPos.y, impactPos.z,
-                8, 0.16D, 0.16D, 0.16D, 0.09D);
-        serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(), impactPos.x, impactPos.y, impactPos.z,
-                3, 0.10D, 0.10D, 0.10D, 0.03D);
-        serverLevel.playSound(null, impactPos.x, impactPos.y, impactPos.z,
-                SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.HOSTILE, 0.85F, 1.35F + this.random.nextFloat() * 0.15F);
-        serverLevel.playSound(null, impactPos.x, impactPos.y, impactPos.z,
-                SoundEvents.SHIELD_BLOCK, SoundSource.HOSTILE, 0.70F, 1.15F);
-
-        if (nextBattery <= 0) {
-            this.shieldActiveHoldTicks = 0;
-            this.shieldDrainRemainder = 0.0F;
-            this.entityData.set(DATA_SHIELD_ACTIVE, false);
-            serverLevel.playSound(null, this.getX(), this.getY() + 2.5D, this.getZ(),
-                    SoundEvents.BEACON_DEACTIVATE, SoundSource.HOSTILE, 1.25F, 0.75F);
-            serverLevel.playSound(null, this.getX(), this.getY() + 2.5D, this.getZ(),
-                    SoundEvents.GLASS_BREAK, SoundSource.HOSTILE, 1.05F, 0.85F);
-            for (int step = 0; step < 24; step++) {
-                double ang = (Math.PI * 2.0D * step) / 24.0D;
-                double px = this.getX() + Math.cos(ang) * ShieldFieldHelper.SHIELD_RADIUS;
-                double pz = this.getZ() + Math.sin(ang) * ShieldFieldHelper.SHIELD_RADIUS;
-                serverLevel.sendParticles(ParticleTypes.ELECTRIC_SPARK, px, this.getY() + 0.6D, pz,
-                        3, 0.12D, 0.28D, 0.12D, 0.12D);
-            }
-        }
-    }
-
-    private static MechWeaponKind sanitizeSlotKind(ItemStack stack, MechSlotType expected) {
-        MechWeaponKind kind = MechWeaponKind.fromItemStack(stack);
-        return kind.slotType() == expected ? kind : MechWeaponKind.NONE;
     }
 
     @Override
@@ -742,25 +522,8 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
         this.entityData.set(DATA_BODY_YAW, this.yBodyRot);
 
         // Verify exclusive modification lock validity
-        if (this.activeModifierId != null) {
-            ServerPlayer modifier = serverLevel.getServer().getPlayerList().getPlayer(this.activeModifierId);
-            boolean valid = modifier != null
-                    && modifier.isAlive()
-                    && !modifier.isSpectator()
-                    && modifier.distanceToSqr(this) <= MOD_INTERACT_MAX_DIST * MOD_INTERACT_MAX_DIST
-                    && this.canBeModifiedBy(modifier)
-                    && modifier.containerMenu instanceof MechModMenu menu
-                    && menu.getMech() == this;
-            if (!valid) {
-                this.clearModificationLock();
-            } else {
-                this.enterMaintenanceStandby();
-                this.relaxArmGimbal(this.rightArm);
-                this.relaxArmGimbal(this.leftArm);
-                this.relaxShoulderGimbal();
-            }
-        }
-        this.entityData.set(DATA_COMBAT_TARGET_LOCKED, hasLivingTarget && !this.isUnderModification() && this.isAlive());
+        this.tickModificationLock(serverLevel);
+        this.entityData.set(DATA_COMBAT_TARGET_LOCKED, ChainfistBehavior.shouldRevThrottle(serverLevel, this));
 
         this.tickArmThermal(serverLevel, this.rightArm, this.getRightArmWeapon());
         this.tickArmThermal(serverLevel, this.leftArm, this.getLeftArmWeapon());
@@ -790,39 +553,16 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
         }
 
         // Advance shoulder shield field active state when deployed in combat
-        if (this.getShoulderWeapon() == MechWeaponKind.SHOULDER_SHIELD_GENERATOR
-                && !this.isUnderModification()
-                && this.getShieldBattery() > 0) {
-            boolean engageHold = hasLivingTarget;
-            if (!engageHold && this.tickCount % 10 == 0) {
-                Faction myFaction = this.getFaction();
-                AABB alertBox = this.getBoundingBox().inflate(40.0D, 16.0D, 40.0D);
-                engageHold = !serverLevel.getEntitiesOfClass(
-                        LivingEntity.class,
-                        alertBox,
-                        candidate -> candidate != this
-                                && candidate.isAlive()
-                                && !candidate.isSpectator()
-                                && myFaction.isHostileTo(IFactionUnit.resolveFaction(candidate))
-                ).isEmpty();
-            }
-            if (engageHold) {
-                this.shieldActiveHoldTicks = SHIELD_HOLD_TICKS;
-            } else if (this.shieldActiveHoldTicks > 0) {
-                this.shieldActiveHoldTicks--;
-            }
-            this.entityData.set(DATA_SHIELD_ACTIVE, this.shieldActiveHoldTicks > 0);
-        } else {
-            this.shieldActiveHoldTicks = 0;
-            this.entityData.set(DATA_SHIELD_ACTIVE, false);
-        }
+        this.tickServerShieldField(serverLevel, hasLivingTarget);
 
         if (!this.isUnderModification() && (this.getTarget() == null || !this.getTarget().isAlive())) {
-            if (!this.isArmChainfistFinishingSwing(this.rightArm, this.getRightArmWeapon())) {
+            if (!this.rightArm.getChainChannel().isEquipped()
+                    || !this.rightArm.getChainChannel().isFinishingSwing(this.entityData)) {
                 this.rightArm.resetChainfistState(this.entityData);
                 this.rightArm.setActiveFiring(this.entityData, false, false);
             }
-            if (!this.isArmChainfistFinishingSwing(this.leftArm, this.getLeftArmWeapon())) {
+            if (!this.leftArm.getChainChannel().isEquipped()
+                    || !this.leftArm.getChainChannel().isFinishingSwing(this.entityData)) {
                 this.leftArm.resetChainfistState(this.entityData);
                 this.leftArm.setActiveFiring(this.entityData, false, false);
             }
@@ -902,20 +642,7 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
     }
 
     private void tickClientVisuals() {
-        float targetBodyYaw = this.getSyncedBodyYaw();
-        if (!this.bodyYawInitialized) {
-            this.prevSyncedBodyYaw = targetBodyYaw;
-            this.syncedBodyYaw = targetBodyYaw;
-            this.yBodyRot = targetBodyYaw;
-            this.yBodyRotO = targetBodyYaw;
-            this.bodyYawInitialized = true;
-        } else {
-            this.prevSyncedBodyYaw = this.syncedBodyYaw;
-            this.syncedBodyYaw = Mth.rotLerp(0.65F, this.syncedBodyYaw, targetBodyYaw);
-            if (!this.inGuiPreview) {
-                this.yBodyRot = Mth.rotLerp(0.65F, this.yBodyRot, targetBodyYaw);
-            }
-        }
+        this.tickClientBodyYawSync();
 
         boolean targetLocked = this.isCombatTargetLockedClient() && !this.isUnderModification() && !this.isInGuiPreview();
         this.rightArm.tickClient(this.entityData, this.getRightArmWeapon(), targetLocked);
@@ -989,28 +716,7 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
             this.clientRightMeleeTicks--;
         }
 
-        this.prevShieldFieldAlpha = this.shieldFieldAlpha;
-        float targetShieldAlpha = (this.getShoulderWeapon() == MechWeaponKind.SHOULDER_SHIELD_GENERATOR
-                && this.isShieldActiveClient()
-                && this.getShieldBattery() > 0) ? 1.0F : 0.0F;
-        this.shieldFieldAlpha = Mth.approach(this.shieldFieldAlpha, targetShieldAlpha, 0.16F);
-
-        this.prevShieldHitFlash = this.shieldHitFlash;
-        int hitSeq = this.entityData.get(DATA_SHIELD_HIT_SEQ);
-        if (hitSeq != this.lastShieldHitSeq) {
-            this.lastShieldHitSeq = hitSeq;
-            this.shieldHitFlash = 1.0F;
-        } else {
-            this.shieldHitFlash = Math.max(0.0F, this.shieldHitFlash - 0.18F);
-        }
-
-        this.prevShieldCoreSpin = this.shieldCoreSpin;
-        if (this.getShoulderWeapon() == MechWeaponKind.SHOULDER_SHIELD_GENERATOR) {
-            float spinRate = this.isShieldActiveClient() ? 0.14F : (this.getShieldBattery() > 0 ? 0.03F : 0.0F);
-            this.shieldCoreSpin = (this.shieldCoreSpin + spinRate) % Mth.TWO_PI;
-        } else {
-            this.shieldCoreSpin = 0.0F;
-        }
+        this.tickClientShieldVisuals();
     }
 
     public ArmRuntime getRightArmRuntime() {
@@ -1026,86 +732,8 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
                 || (this.getLeftArmWeapon() == MechWeaponKind.ARM_GATLING && this.entityData.get(DATA_LEFT_ACTIVE));
     }
 
-    public boolean isCombatTargetLockedClient() {
-        return this.entityData.get(DATA_COMBAT_TARGET_LOCKED);
-    }
-
-    public boolean hasChainfistEquipped() {
-        return this.getRightArmWeapon() == MechWeaponKind.ARM_CHAINFIST
-                || this.getLeftArmWeapon() == MechWeaponKind.ARM_CHAINFIST;
-    }
-
-    public boolean isAnyChainfistSawingClient() {
-        return (this.getRightArmWeapon() == MechWeaponKind.ARM_CHAINFIST
-                && this.rightArm.getChainStateClient(this.entityData) == CHAIN_STATE_SAWING)
-                || (this.getLeftArmWeapon() == MechWeaponKind.ARM_CHAINFIST
-                && this.leftArm.getChainStateClient(this.entityData) == CHAIN_STATE_SAWING);
-    }
-
-    public float getMaxChainfistSawRampClient() {
-        float maxRamp = 1.0F;
-        if (this.getRightArmWeapon() == MechWeaponKind.ARM_CHAINFIST
-                && this.rightArm.getChainStateClient(this.entityData) == CHAIN_STATE_SAWING) {
-            maxRamp = Math.max(maxRamp, Mth.clamp(this.rightArm.getChainRampClient(this.entityData), 1.0F, CHAINFIST_SAW_MAX_RAMP));
-        }
-        if (this.getLeftArmWeapon() == MechWeaponKind.ARM_CHAINFIST
-                && this.leftArm.getChainStateClient(this.entityData) == CHAIN_STATE_SAWING) {
-            maxRamp = Math.max(maxRamp, Mth.clamp(this.leftArm.getChainRampClient(this.entityData), 1.0F, CHAINFIST_SAW_MAX_RAMP));
-        }
-        return maxRamp;
-    }
-
-    @Nullable
-    public Entity getActiveChainfistSawTargetClient() {
-        if (this.getRightArmWeapon() == MechWeaponKind.ARM_CHAINFIST
-                && this.rightArm.getChainStateClient(this.entityData) == CHAIN_STATE_SAWING) {
-            Entity target = this.level().getEntity(this.rightArm.getSawTargetIdClient(this.entityData));
-            if (target != null && target.isAlive()) {
-                return target;
-            }
-        }
-        if (this.getLeftArmWeapon() == MechWeaponKind.ARM_CHAINFIST
-                && this.leftArm.getChainStateClient(this.entityData) == CHAIN_STATE_SAWING) {
-            Entity target = this.level().getEntity(this.leftArm.getSawTargetIdClient(this.entityData));
-            if (target != null && target.isAlive()) {
-                return target;
-            }
-        }
-        return null;
-    }
-
-    public boolean isAnyChainfistSweepingClient() {
-        return this.isArmChainfistFinishingSwing(this.rightArm, this.getRightArmWeapon())
-                || this.isArmChainfistFinishingSwing(this.leftArm, this.getLeftArmWeapon());
-    }
-
     public boolean isChainfistFinishingSwing() {
-        return this.isArmChainfistFinishingSwing(this.rightArm, this.getRightArmWeapon())
-                || this.isArmChainfistFinishingSwing(this.leftArm, this.getLeftArmWeapon());
-    }
-
-    private boolean isArmChainfistFinishingSwing(ArmRuntime arm, MechWeaponKind kind) {
-        if (kind != MechWeaponKind.ARM_CHAINFIST) {
-            return false;
-        }
-        byte state = arm.getChainStateClient(this.entityData);
-        return state == CHAIN_STATE_CLEAVING || state == CHAIN_STATE_FOLLOWTHROUGH;
-    }
-
-    public float getSyncedBodyYaw() {
-        return this.entityData.get(DATA_BODY_YAW);
-    }
-
-    public float getInterpolatedSyncedBodyYaw(float partialTick) {
-        return Mth.rotLerp(partialTick, this.prevSyncedBodyYaw, this.syncedBodyYaw);
-    }
-
-    public void setInGuiPreview(boolean inGuiPreview) {
-        this.inGuiPreview = inGuiPreview;
-    }
-
-    public boolean isInGuiPreview() {
-        return this.inGuiPreview;
+        return this.isAnyChainfistFinishingSwing();
     }
 
     public boolean isRightArmActive() {
@@ -1171,30 +799,6 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
 
     public boolean isRightMeleeSwingingClient() {
         return this.clientRightMeleeTicks > 0;
-    }
-
-    public boolean isShieldActiveClient() {
-        return this.entityData.get(DATA_SHIELD_ACTIVE);
-    }
-
-    public int getShieldBattery() {
-        return this.entityData.get(DATA_SHIELD_BATTERY);
-    }
-
-    public int getShieldMaxBattery() {
-        return Math.max(1, this.entityData.get(DATA_SHIELD_MAX_BATTERY));
-    }
-
-    public float getInterpolatedShieldFieldAlpha(float partialTick) {
-        return Mth.lerp(partialTick, this.prevShieldFieldAlpha, this.shieldFieldAlpha);
-    }
-
-    public float getInterpolatedShieldHitFlash(float partialTick) {
-        return Mth.lerp(partialTick, this.prevShieldHitFlash, this.shieldHitFlash);
-    }
-
-    public float getInterpolatedShieldCoreSpin(float partialTick) {
-        return Mth.rotLerp(partialTick, this.prevShieldCoreSpin, this.shieldCoreSpin);
     }
 
     public Vec3 getArmGimbalPos(ArmRuntime arm) {
@@ -1667,167 +1271,7 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
     }
 
     public static boolean isHeavyChainfistBiteTarget(LivingEntity entity) {
-        return UnitTagHelper.hasTag(entity, UnitTag.ARMORED)
-                && entity.getMaxHealth() >= CHAINFIST_HEAVY_BITE_MIN_MAX_HP;
-    }
-
-    private void spawnChainfistWristSteam(ServerLevel serverLevel, ArmRuntime arm, boolean playVentSound) {
-        Vec3 fwd = Vec3.directionFromRotation(0.0F, this.yBodyRot).normalize();
-        Vec3 right = new Vec3(-fwd.z, 0.0D, fwd.x).normalize();
-        Vec3 valvePos = this.position()
-                .add(right.scale(arm.sideSign * 0.91D))
-                .add(0.0D, 2.05D, 0.0D)
-                .add(fwd.scale(0.40D));
-
-        Vec3 jetOut = right.scale(arm.sideSign * 0.65D).add(0.0D, 0.72D, 0.0D).add(fwd.scale(-0.25D)).normalize();
-        Vec3 jetSide = right.scale(arm.sideSign * 0.85D).add(0.0D, 0.38D, 0.0D).add(fwd.scale(0.30D)).normalize();
-        serverLevel.sendParticles(ParticleTypes.CLOUD, valvePos.x, valvePos.y, valvePos.z,
-                0, jetOut.x, jetOut.y, jetOut.z, 0.28D);
-        serverLevel.sendParticles(ParticleTypes.CLOUD, valvePos.x, valvePos.y, valvePos.z,
-                0, jetSide.x, jetSide.y, jetSide.z, 0.24D);
-        serverLevel.sendParticles(ParticleTypes.CLOUD, valvePos.x, valvePos.y, valvePos.z,
-                3, 0.09D, 0.09D, 0.09D, 0.04D);
-
-        if (playVentSound) {
-            serverLevel.playSound(null, valvePos.x, valvePos.y, valvePos.z,
-                    SoundEvents.FIRE_EXTINGUISH, SoundSource.HOSTILE, 0.42F, 1.75F + this.random.nextFloat() * 0.12F);
-            serverLevel.playSound(null, valvePos.x, valvePos.y, valvePos.z,
-                    SoundEvents.PISTON_EXTEND, SoundSource.HOSTILE, 0.50F, 1.38F);
-        }
-    }
-
-    private void spawnDiagonalSlashParticles(ServerLevel serverLevel, int sideSign, float uStart, float uEnd) {
-        Vec3 mechPos = this.position();
-        Vec3 fwd = Vec3.directionFromRotation(0.0F, this.yBodyRot).normalize();
-        Vec3 right = new Vec3(-fwd.z, 0.0D, fwd.x).normalize();
-        int steps = 9;
-        for (int i = 0; i <= steps; i++) {
-            float u = Mth.lerp(i / (float) steps, uStart, uEnd);
-            double lateral = sideSign * (2.45D - 3.45D * u);
-            double vertical = 2.60D - 1.85D * u;
-            double forwardReach = 1.35D + 1.25D * Math.sin(u * Math.PI);
-            Vec3 fxPos = mechPos
-                    .add(right.scale(lateral))
-                    .add(0.0D, vertical, 0.0D)
-                    .add(fwd.scale(forwardReach));
-            serverLevel.sendParticles(ModParticles.VOXEL_DEBRIS.get(), fxPos.x, fxPos.y, fxPos.z,
-                    2, 0.12D, 0.12D, 0.12D, 0.16D);
-            serverLevel.sendParticles(ParticleTypes.ELECTRIC_SPARK, fxPos.x, fxPos.y, fxPos.z,
-                    2, 0.12D, 0.12D, 0.12D, 0.14D);
-            if (i % 2 == 0) {
-                serverLevel.sendParticles(ParticleTypes.CRIT, fxPos.x, fxPos.y, fxPos.z,
-                        1, 0.08D, 0.08D, 0.08D, 0.10D);
-            }
-        }
-    }
-
-    private void executeChainfistCleaveImpact(
-            ServerLevel serverLevel,
-            ArmRuntime arm,
-            List<LivingEntity> victims,
-            @Nullable LivingEntity primaryTarget
-    ) {
-        double globalScale = ModServerConfig.GLOBAL_DAMAGE_MULTIPLIER.get();
-        DamageSource source = ModDamageTypes.source(serverLevel, ModDamageTypes.MECH_CHAINSAW, this, this);
-        Vec3 mechPos = this.position();
-        Vec3 fwd = Vec3.directionFromRotation(0.0F, this.yBodyRot).normalize();
-
-        LivingEntity bestHeavySurvivor = null;
-        double bestHeavyScore = -Double.MAX_VALUE;
-
-        for (LivingEntity victim : victims) {
-            float dmg = (float) (CHAINFIST_SWEEP_DAMAGE
-                    * globalScale
-                    * MechWeaponKind.CHAINFIST_DAMAGE_PROFILE.computeMultiplier(victim));
-            boolean hurt = victim.hurt(source, dmg);
-            boolean isHeavyTarget = isHeavyChainfistBiteTarget(victim);
-
-            if (isHeavyTarget && victim.isAlive()) {
-                double score = (victim == primaryTarget ? 1000.0D : 0.0D)
-                        + (UnitTagHelper.hasTag(victim, UnitTag.MASSIVE) ? 100.0D : 0.0D)
-                        + victim.getMaxHealth()
-                        - Math.sqrt(this.distanceToSqr(victim)) * 5.0D;
-                if (score > bestHeavyScore) {
-                    bestHeavyScore = score;
-                    bestHeavySurvivor = victim;
-                }
-            } else if (hurt && victim.isAlive()) {
-                Vec3 delta = new Vec3(victim.getX() - mechPos.x, 0.0D, victim.getZ() - mechPos.z);
-                double len = delta.length();
-                Vec3 toEnemy = len > 1.0E-4D ? delta.scale(1.0D / len) : fwd;
-                // Horizontal-only knockback (dy = 0) + biological bleed on non-heavy cleave victims
-                ControlTenacityHelper.applyControlledImpulse(victim, toEnemy.x * 0.92D, 0.0D, toEnemy.z * 0.92D);
-                BleedingMobEffect.applyBleed(victim);
-            }
-        }
-
-        if (bestHeavySurvivor != null) {
-            this.spawnDiagonalSlashParticles(serverLevel, arm.sideSign, 0.05F, 0.56F);
-            if (this.getTarget() != bestHeavySurvivor && this.getSensing().hasLineOfSight(bestHeavySurvivor)) {
-                this.setTarget(bestHeavySurvivor);
-            }
-            serverLevel.playSound(null, mechPos.x, mechPos.y + 1.5D, mechPos.z,
-                    ModSounds.HEAVY_MECH_CHAINFIST_BITE.get(), SoundSource.HOSTILE,
-                    1.25F, 0.97F + this.random.nextFloat() * 0.06F);
-            arm.sawTargetId = bestHeavySurvivor.getId();
-            this.entityData.set(arm.sawTargetIdAcc, bestHeavySurvivor.getId());
-            arm.sawHitCount = 0;
-            arm.sawRamp = 1.0F;
-            arm.chainCleaveTicks = 0;
-            arm.meleeCooldownTicks = CHAINFIST_INTERVAL_TICKS;
-            arm.soundCooldown = 14;
-            this.entityData.set(arm.chainStateAcc, CHAIN_STATE_SAWING);
-            this.entityData.set(arm.chainRampAcc, 1.0F);
-            arm.setActiveFiring(this.entityData, true, true);
-        } else {
-            this.spawnDiagonalSlashParticles(serverLevel, arm.sideSign, 0.05F, 0.96F);
-            serverLevel.playSound(null, mechPos.x, mechPos.y + 1.5D, mechPos.z,
-                    ModSounds.HEAVY_MECH_CHAINFIST_SWEEP.get(), SoundSource.HOSTILE,
-                    1.15F, 0.95F + this.random.nextFloat() * 0.10F);
-            arm.sawTargetId = -1;
-            this.entityData.set(arm.sawTargetIdAcc, -1);
-            arm.sawHitCount = 0;
-            arm.sawRamp = 1.0F;
-            this.entityData.set(arm.chainRampAcc, 1.0F);
-            arm.setActiveFiring(this.entityData, true, false);
-        }
-    }
-
-    private void executeChainfistSawTick(
-            ServerLevel serverLevel,
-            ArmRuntime arm,
-            LivingEntity target,
-            float ramp,
-            boolean shredArmor
-    ) {
-        float dmg = (float) (CHAINFIST_SAW_BASE_DAMAGE
-                * ramp
-                * ModServerConfig.GLOBAL_DAMAGE_MULTIPLIER.get()
-                * MechWeaponKind.CHAINFIST_DAMAGE_PROFILE.computeMultiplier(target));
-        DamageSource source = ModDamageTypes.source(serverLevel, ModDamageTypes.MECH_CHAINSAW, this, this);
-        boolean hurt = target.hurt(source, dmg);
-
-        Vec3 hitPos = target.getBoundingBox().getCenter();
-        if (shredArmor) {
-            boolean shredded = ArmorShredHelper.applyPermanentArmorShred(target, 1.0D);
-            if (shredded) {
-                serverLevel.sendParticles(ParticleTypes.ELECTRIC_SPARK, hitPos.x, hitPos.y, hitPos.z,
-                        8, 0.25D, 0.28D, 0.25D, 0.18D);
-                serverLevel.playSound(null, hitPos.x, hitPos.y, hitPos.z,
-                        SoundEvents.ANVIL_LAND, SoundSource.HOSTILE, 0.42F, 1.45F);
-            }
-        }
-        if (hurt) {
-            int sparkCount = Math.min(8, 2 + (int) ((ramp - 1.0F) * 3.0F));
-            serverLevel.sendParticles(ModParticles.VOXEL_DEBRIS.get(), hitPos.x, hitPos.y, hitPos.z,
-                    3, 0.18D, 0.18D, 0.18D, 0.14D);
-            serverLevel.sendParticles(ParticleTypes.ELECTRIC_SPARK, hitPos.x, hitPos.y, hitPos.z,
-                    sparkCount, 0.18D, 0.18D, 0.18D, 0.14D);
-            if (ramp >= 1.8F) {
-                serverLevel.sendParticles(ParticleTypes.CRIT, hitPos.x, hitPos.y, hitPos.z,
-                        3, 0.16D, 0.16D, 0.16D, 0.12D);
-            }
-        }
+        return ChainfistBehavior.isHeavyBiteTarget(entity);
     }
 
     private void executeSeismicHammerSlam(ServerLevel serverLevel, ArmRuntime arm, LivingEntity primaryVictim) {
@@ -1954,19 +1398,6 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
     }
 
     @Override
-    public AABB getBoundingBoxForCulling() {
-        double pad = this.getShoulderWeapon() == MechWeaponKind.SHOULDER_SHIELD_GENERATOR
-                ? ShieldFieldHelper.SHIELD_RADIUS + 0.5D
-                : 1.8D;
-        return this.getBoundingBox().inflate(pad);
-    }
-
-    @Override
-    public boolean removeWhenFarAway(double distanceToClosestPlayer) {
-        return false;
-    }
-
-    @Override
     public void die(DamageSource damageSource) {
         this.entityData.set(DATA_COMBAT_TARGET_LOCKED, false);
         super.die(damageSource);
@@ -1988,41 +1419,7 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
     private void triggerMechanicalDestruction(ServerLevel serverLevel) {
         this.destructionTriggered = true;
         this.clearModificationLock();
-
-        // Probabilistic battle-loss salvage drops: clear each slot BEFORE rolling/spawning to prevent dupes
-        double salvageChance = ModServerConfig.MECH_WEAPON_SALVAGE_CHANCE.get();
-        this.syncingInventory = true;
-        try {
-            for (int slot = 0; slot < WEAPON_SLOT_COUNT; slot++) {
-                ItemStack installed = this.weaponInventory.getItem(slot);
-                this.weaponInventory.setItem(slot, ItemStack.EMPTY);
-                if (installed.isEmpty()) {
-                    continue;
-                }
-                if (serverLevel.random.nextDouble() < salvageChance) {
-                    ItemEntity drop = new ItemEntity(
-                            serverLevel,
-                            this.getX() + (serverLevel.random.nextDouble() - 0.5D) * 0.9D,
-                            this.getY() + 1.4D,
-                            this.getZ() + (serverLevel.random.nextDouble() - 0.5D) * 0.9D,
-                            installed.copy()
-                    );
-                    drop.setDeltaMovement(
-                            (serverLevel.random.nextDouble() - 0.5D) * 0.28D,
-                            0.25D + serverLevel.random.nextDouble() * 0.18D,
-                            (serverLevel.random.nextDouble() - 0.5D) * 0.28D
-                    );
-                    serverLevel.addFreshEntity(drop);
-                } else {
-                    serverLevel.sendParticles(ParticleTypes.FLAME, this.getX(), this.getY() + 1.5D, this.getZ(),
-                            6, 0.35D, 0.35D, 0.35D, 0.08D);
-                    serverLevel.sendParticles(ModParticles.VOXEL_DEBRIS.get(), this.getX(), this.getY() + 1.5D, this.getZ(),
-                            6, 0.35D, 0.35D, 0.35D, 0.16D);
-                }
-            }
-        } finally {
-            this.syncingInventory = false;
-        }
+        this.dropSalvagedWeapons(serverLevel);
         this.entityData.set(DATA_RIGHT_ARM_WEAPON, MechWeaponKind.NONE.id());
         this.entityData.set(DATA_LEFT_ARM_WEAPON, MechWeaponKind.NONE.id());
         this.entityData.set(DATA_SHOULDER_WEAPON, MechWeaponKind.NONE.id());
@@ -2054,18 +1451,6 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
     }
 
     @Override
-    public Faction getFaction() {
-        int id = this.entityData.get(DATA_FACTION);
-        Faction[] values = Faction.values();
-        return id >= 0 && id < values.length ? values[id] : Faction.EMERALD;
-    }
-
-    @Override
-    public void setFaction(Faction faction) {
-        this.entityData.set(DATA_FACTION, faction.id());
-    }
-
-    @Override
     public void addAdditionalSaveData(CompoundTag compound) {
         super.addAdditionalSaveData(compound);
         compound.putInt("Faction", this.getFaction().id());
@@ -2073,18 +1458,7 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
         compound.putBoolean("RightOverheated", this.rightArm.overheated);
         compound.putFloat("LeftHeat", this.leftArm.heat);
         compound.putBoolean("LeftOverheated", this.leftArm.overheated);
-
-        ListTag weaponList = new ListTag();
-        for (int slot = 0; slot < WEAPON_SLOT_COUNT; slot++) {
-            ItemStack stack = this.weaponInventory.getItem(slot);
-            if (!stack.isEmpty()) {
-                CompoundTag entry = new CompoundTag();
-                entry.putByte("Slot", (byte) slot);
-                entry.put("Item", stack.save(this.registryAccess()));
-                weaponList.add(entry);
-            }
-        }
-        compound.put("MechWeapons", weaponList);
+        this.saveMechWeapons(compound);
     }
 
     @Override
@@ -2105,31 +1479,7 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
         this.entityData.set(DATA_LEFT_HEAT, this.leftArm.heat);
         this.entityData.set(DATA_LEFT_OVERHEATED, this.leftArm.overheated);
 
-        this.syncingInventory = true;
-        try {
-            for (int slot = 0; slot < WEAPON_SLOT_COUNT; slot++) {
-                this.weaponInventory.setItem(slot, ItemStack.EMPTY);
-            }
-            if (compound.contains("MechWeapons", Tag.TAG_LIST)) {
-                ListTag weaponList = compound.getList("MechWeapons", Tag.TAG_COMPOUND);
-                for (int i = 0; i < weaponList.size(); i++) {
-                    CompoundTag entry = weaponList.getCompound(i);
-                    int slot = entry.getByte("Slot") & 0xFF;
-                    if (slot < 0 || slot >= WEAPON_SLOT_COUNT || !entry.contains("Item", Tag.TAG_COMPOUND)) {
-                        continue;
-                    }
-                    ItemStack parsed = ItemStack.parseOptional(this.registryAccess(), entry.getCompound("Item"));
-                    if (parsed.getItem() instanceof MechWeaponItem weaponItem) {
-                        MechSlotType expected = slot == SLOT_LEFT_SHOULDER ? MechSlotType.SHOULDER_WEAPON : MechSlotType.ARM_WEAPON;
-                        if (weaponItem.getSlotType() == expected) {
-                            this.weaponInventory.setItem(slot, parsed);
-                        }
-                    }
-                }
-            }
-        } finally {
-            this.syncingInventory = false;
-        }
+        this.loadMechWeapons(compound);
         this.entityData.set(DATA_RIGHT_ARM_WEAPON, sanitizeSlotKind(this.weaponInventory.getItem(SLOT_RIGHT_ARM), MechSlotType.ARM_WEAPON).id());
         this.entityData.set(DATA_LEFT_ARM_WEAPON, sanitizeSlotKind(this.weaponInventory.getItem(SLOT_LEFT_ARM), MechSlotType.ARM_WEAPON).id());
         this.entityData.set(DATA_SHOULDER_WEAPON, sanitizeSlotKind(this.weaponInventory.getItem(SLOT_LEFT_SHOULDER), MechSlotType.SHOULDER_WEAPON).id());
@@ -2188,13 +1538,7 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
         private int soundCooldown = 0;
         private int spinSoundCooldown = 0;
         private int targetEntityId = -1;
-        private int sawTargetId = -1;
-        private int sawHitCount = 0;
-        private float sawRamp = 1.0F;
-        private int chainWindupTicks = 0;
-        private int chainCleaveTicks = 0;
-        private boolean chainCleaveImpactDone = false;
-        private int chainFollowThroughTicks = 0;
+        private final ChainfistBehavior.ArmChannel chainChannel;
 
         private float prevBarrelSpin = 0.0F;
         private float barrelSpin = 0.0F;
@@ -2206,13 +1550,6 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
         private float prevRecoil = 0.0F;
         private float recoil = 0.0F;
         private int lastFireSeq = 0;
-        private byte prevClientChainState = CHAIN_STATE_IDLE;
-        private float prevChainPoseWeight = 0.0F;
-        private float chainPoseWeight = 0.0F;
-        private float prevChainArcU = 0.0F;
-        private float chainArcU = 0.0F;
-        private float prevChainSawBlend = 0.0F;
-        private float chainSawBlend = 0.0F;
 
         ArmRuntime(
                 int sideSign,
@@ -2228,7 +1565,9 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
                 EntityDataAccessor<Integer> fireSeqAcc,
                 EntityDataAccessor<Byte> chainStateAcc,
                 EntityDataAccessor<Float> chainRampAcc,
-                EntityDataAccessor<Integer> sawTargetIdAcc
+                EntityDataAccessor<Integer> sawTargetIdAcc,
+                Supplier<SynchedEntityData> dataSupplier,
+                BooleanSupplier chainfistEquippedSupplier
         ) {
             this.sideSign = sideSign;
             this.minYawDeg = minYawDeg;
@@ -2244,20 +1583,26 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
             this.chainStateAcc = chainStateAcc;
             this.chainRampAcc = chainRampAcc;
             this.sawTargetIdAcc = sawTargetIdAcc;
+            this.chainChannel = new ChainfistBehavior.ArmChannel(
+                    sideSign,
+                    chainStateAcc,
+                    chainRampAcc,
+                    sawTargetIdAcc,
+                    fireSeqAcc,
+                    chainfistEquippedSupplier,
+                    () -> this.meleeCooldownTicks,
+                    cd -> this.meleeCooldownTicks = cd,
+                    (active, firing) -> this.setActiveFiring(dataSupplier.get(), active, firing)
+            );
+        }
+
+        public ChainfistBehavior.ArmChannel getChainChannel() {
+            return this.chainChannel;
         }
 
         void resetChainfistState(SynchedEntityData data) {
-            this.sawTargetId = -1;
-            this.sawHitCount = 0;
-            this.sawRamp = 1.0F;
-            this.chainWindupTicks = 0;
-            this.chainCleaveTicks = 0;
-            this.chainCleaveImpactDone = false;
-            this.chainFollowThroughTicks = 0;
             this.soundCooldown = 0;
-            data.set(this.chainStateAcc, CHAIN_STATE_IDLE);
-            data.set(this.chainRampAcc, 1.0F);
-            data.set(this.sawTargetIdAcc, -1);
+            this.chainChannel.resetServerState(data);
         }
 
         void resetCombatState(SynchedEntityData data) {
@@ -2294,51 +1639,17 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
             return data.get(this.firingAcc);
         }
 
-        public byte getChainStateClient(SynchedEntityData data) {
-            return data.get(this.chainStateAcc);
-        }
-
-        public float getChainRampClient(SynchedEntityData data) {
-            return data.get(this.chainRampAcc);
-        }
-
-        public int getSawTargetIdClient(SynchedEntityData data) {
-            return data.get(this.sawTargetIdAcc);
-        }
-
-        public float getInterpolatedChainPoseWeight(float partialTick) {
-            return Mth.lerp(partialTick, this.prevChainPoseWeight, this.chainPoseWeight);
-        }
-
-        public float getInterpolatedChainArcU(float partialTick) {
-            return Mth.lerp(partialTick, this.prevChainArcU, this.chainArcU);
-        }
-
-        public float getInterpolatedChainSawBlend(float partialTick) {
-            return Mth.lerp(partialTick, this.prevChainSawBlend, this.chainSawBlend);
-        }
-
         void tickClient(SynchedEntityData data, MechWeaponKind kind, boolean targetLocked) {
             this.prevBarrelSpin = this.barrelSpin;
-            this.prevChainPoseWeight = this.chainPoseWeight;
-            this.prevChainArcU = this.chainArcU;
-            this.prevChainSawBlend = this.chainSawBlend;
 
-            byte chainState = data.get(this.chainStateAcc);
-            float chainRamp = Mth.clamp(data.get(this.chainRampAcc), 1.0F, CHAINFIST_SAW_MAX_RAMP);
+            ChainfistBehavior.tickClientArm(data, this.chainChannel, targetLocked);
 
             if (kind == MechWeaponKind.ARM_GATLING || kind == MechWeaponKind.ARM_CHAINFIST) {
                 float targetSpeed;
                 if (kind == MechWeaponKind.ARM_CHAINFIST) {
-                    if (chainState == CHAIN_STATE_SAWING) {
-                        targetSpeed = 1.35F + (chainRamp - 1.0F) * 0.75F;
-                    } else if (chainState == CHAIN_STATE_CLEAVING || chainState == CHAIN_STATE_FOLLOWTHROUGH) {
-                        targetSpeed = 1.85F;
-                    } else if (chainState == CHAIN_STATE_WINDUP) {
-                        targetSpeed = 1.60F;
-                    } else {
-                        targetSpeed = targetLocked ? 1.25F : 0.22F;
-                    }
+                    byte chainState = this.chainChannel.getState(data);
+                    float chainRamp = Mth.clamp(this.chainChannel.getRamp(data), 1.0F, ChainfistBehavior.SAW_MAX_RAMP);
+                    targetSpeed = ChainfistBehavior.computeTargetSpinSpeed(chainState, chainRamp, targetLocked);
                 } else {
                     targetSpeed = data.get(this.firingAcc) ? 1.15F : (data.get(this.activeAcc) ? 0.55F : 0.0F);
                 }
@@ -2373,59 +1684,6 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
                     default -> 0.20F;
                 };
                 this.recoil = Math.max(0.0F, this.recoil - decay);
-            }
-
-            if (kind == MechWeaponKind.ARM_CHAINFIST) {
-                switch (chainState) {
-                    case CHAIN_STATE_WINDUP -> {
-                        if (this.prevClientChainState == CHAIN_STATE_IDLE && this.chainPoseWeight < 0.08F) {
-                            this.chainArcU = 0.0F;
-                            this.prevChainArcU = 0.0F;
-                        }
-                        this.chainPoseWeight = Mth.approach(this.chainPoseWeight, 1.0F, 0.24F);
-                        this.chainArcU = Mth.approach(this.chainArcU, 0.0F, 0.28F);
-                        this.chainSawBlend = Mth.approach(this.chainSawBlend, 0.0F, 0.30F);
-                    }
-                    case CHAIN_STATE_CLEAVING -> {
-                        if (this.prevClientChainState != CHAIN_STATE_CLEAVING) {
-                            this.chainPoseWeight = Math.max(this.chainPoseWeight, 0.85F);
-                        }
-                        this.chainArcU = Math.min(1.0F, this.chainArcU + 0.19F);
-                        if (this.chainArcU < 0.96F) {
-                            this.chainPoseWeight = Mth.approach(this.chainPoseWeight, 1.0F, 0.30F);
-                        } else {
-                            this.chainPoseWeight = Mth.approach(this.chainPoseWeight, 0.20F, 0.16F);
-                        }
-                        this.chainSawBlend = Mth.approach(this.chainSawBlend, 0.0F, 0.32F);
-                    }
-                    case CHAIN_STATE_SAWING -> {
-                        this.chainPoseWeight = Mth.approach(this.chainPoseWeight, 1.0F, 0.35F);
-                        this.chainSawBlend = Mth.approach(this.chainSawBlend, 1.0F, 0.32F);
-                        this.chainArcU = Mth.approach(this.chainArcU, 0.56F, 0.25F);
-                    }
-                    case CHAIN_STATE_FOLLOWTHROUGH -> {
-                        this.chainSawBlend = Mth.approach(this.chainSawBlend, 0.0F, 0.42F);
-                        this.chainArcU = Math.min(1.0F, this.chainArcU + 0.14F);
-                        if (this.chainArcU < 0.96F) {
-                            this.chainPoseWeight = Mth.approach(this.chainPoseWeight, 1.0F, 0.30F);
-                        } else {
-                            this.chainPoseWeight = Mth.approach(this.chainPoseWeight, 0.0F, 0.20F);
-                        }
-                    }
-                    default -> {
-                        this.chainSawBlend = Mth.approach(this.chainSawBlend, 0.0F, 0.28F);
-                        this.chainPoseWeight = Mth.approach(this.chainPoseWeight, 0.0F, 0.18F);
-                    }
-                }
-                this.prevClientChainState = chainState;
-            } else {
-                this.prevClientChainState = CHAIN_STATE_IDLE;
-                this.chainPoseWeight = 0.0F;
-                this.prevChainPoseWeight = 0.0F;
-                this.chainArcU = 0.0F;
-                this.prevChainArcU = 0.0F;
-                this.chainSawBlend = 0.0F;
-                this.prevChainSawBlend = 0.0F;
             }
         }
 
@@ -2621,7 +1879,7 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
 
         private MechMeleePolicy.MeleeArmStatus toMeleeArmStatus(ArmRuntime arm, MechWeaponKind kind) {
             boolean activelyExecuting = kind == MechWeaponKind.ARM_CHAINFIST
-                    && arm.getChainStateClient(this.mech.entityData) != CHAIN_STATE_IDLE;
+                    && arm.chainChannel.isActivelyExecuting(this.mech.entityData);
             return new MechMeleePolicy.MeleeArmStatus(kind, arm.meleeCooldownTicks, activelyExecuting);
         }
 
@@ -2686,7 +1944,7 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
                 return;
             }
             switch (kind) {
-                case ARM_CHAINFIST -> this.tickChainfistArm(serverLevel, arm, otherArm, otherKind, primaryTarget);
+                case ARM_CHAINFIST -> ChainfistBehavior.tickServerArm(serverLevel, this.mech, arm.chainChannel, primaryTarget);
                 case ARM_SEISMIC_HAMMER -> {
                     if (arm.meleeCooldownTicks > 0 || this.heavyMeleeStaggerTicks > 0) {
                         return;
@@ -2723,172 +1981,6 @@ public class HeavyMechEntity extends PathfinderMob implements GeoEntity, IFactio
                 default -> {
                 }
             }
-        }
-
-        private void tickChainfistArm(
-                ServerLevel serverLevel,
-                ArmRuntime arm,
-                ArmRuntime otherArm,
-                MechWeaponKind otherKind,
-                @Nullable LivingEntity primaryTarget
-        ) {
-            SynchedEntityData data = this.mech.entityData;
-            Faction myFaction = this.mech.getFaction();
-            byte currentState = arm.getChainStateClient(data);
-
-            // 1. Over-shoulder windup: hoist sword, spray wrist hydraulic steam, then snap into cleave
-            if (currentState == CHAIN_STATE_WINDUP) {
-                arm.chainWindupTicks--;
-                if (arm.chainWindupTicks >= 1 && arm.chainWindupTicks <= CHAINFIST_WINDUP_TICKS - 1) {
-                    this.mech.spawnChainfistWristSteam(serverLevel, arm, arm.chainWindupTicks == CHAINFIST_WINDUP_TICKS - 1);
-                }
-                if (arm.chainWindupTicks <= 0) {
-                    arm.chainCleaveTicks = CHAINFIST_CLEAVE_TOTAL_TICKS;
-                    arm.chainCleaveImpactDone = false;
-                    data.set(arm.fireSeqAcc, data.get(arm.fireSeqAcc) + 1);
-                    data.set(arm.chainStateAcc, CHAIN_STATE_CLEAVING);
-                    arm.setActiveFiring(data, true, false);
-                }
-                return;
-            }
-
-            // 2. 45-degree 150-degree diagonal downstroke; impact fires mid-arc (~55%), embedding if heavy survives
-            if (currentState == CHAIN_STATE_CLEAVING) {
-                arm.chainCleaveTicks--;
-                if (!arm.chainCleaveImpactDone && arm.chainCleaveTicks <= CHAINFIST_CLEAVE_IMPACT_REMAINING) {
-                    arm.chainCleaveImpactDone = true;
-                    List<LivingEntity> victims = this.scanChainfistFanTargets(serverLevel);
-                    this.mech.executeChainfistCleaveImpact(serverLevel, arm, victims, primaryTarget);
-                    if (arm.getChainStateClient(data) == CHAIN_STATE_SAWING) {
-                        return;
-                    }
-                }
-                if (arm.chainCleaveTicks <= 0) {
-                    data.set(arm.chainStateAcc, CHAIN_STATE_IDLE);
-                    arm.setActiveFiring(data, false, false);
-                    arm.meleeCooldownTicks = CHAINFIST_SWEEP_COOLDOWN_TICKS;
-                }
-                return;
-            }
-
-            // 3. Embedded heavy sawing against surviving armored unit; kill finishes the rest of the diagonal slash
-            if (currentState == CHAIN_STATE_SAWING) {
-                Entity found = arm.sawTargetId != -1 ? serverLevel.getEntity(arm.sawTargetId) : null;
-                boolean valid = false;
-                if (found instanceof LivingEntity locked
-                        && locked.isAlive()
-                        && !locked.isSpectator()
-                        && myFaction.isHostileTo(IFactionUnit.resolveFaction(locked))
-                        && isHeavyChainfistBiteTarget(locked)) {
-                    double dx = locked.getX() - this.mech.getX();
-                    double dz = locked.getZ() - this.mech.getZ();
-                    double horizDist = Math.hypot(dx, dz);
-                    double dy = Math.abs(locked.getY() - this.mech.getY());
-                    if (horizDist <= CHAINFIST_RANGE + 0.35D && dy <= 2.6D) {
-                        if (horizDist <= 1.5D) {
-                            valid = true;
-                        } else {
-                            Vec3 fwd = Vec3.directionFromRotation(0.0F, this.mech.yBodyRot).normalize();
-                            Vec3 toEnemy = new Vec3(dx / horizDist, 0.0D, dz / horizDist);
-                            valid = fwd.dot(toEnemy) >= Math.cos(Math.toRadians(72.0D));
-                        }
-                    }
-                }
-                if (!valid || !(found instanceof LivingEntity locked)) {
-                    boolean killed = !(found instanceof LivingEntity living && living.isAlive());
-                    this.finishChainfistSaw(serverLevel, arm, data, killed);
-                    return;
-                }
-
-                data.set(arm.chainStateAcc, CHAIN_STATE_SAWING);
-                arm.setActiveFiring(data, true, true);
-                if (arm.meleeCooldownTicks <= 0) {
-                    arm.meleeCooldownTicks = CHAINFIST_INTERVAL_TICKS;
-                    arm.sawHitCount++;
-                    arm.sawRamp = Math.min(CHAINFIST_SAW_MAX_RAMP, 1.0F + (arm.sawHitCount - 1) * CHAINFIST_SAW_RAMP_PER_HIT);
-                    data.set(arm.chainRampAcc, arm.sawRamp);
-                    this.mech.executeChainfistSawTick(serverLevel, arm, locked, arm.sawRamp, arm.sawHitCount % 2 == 0);
-                    if (!locked.isAlive()) {
-                        this.finishChainfistSaw(serverLevel, arm, data, true);
-                    }
-                }
-                return;
-            }
-
-            // 4. Post-kill / post-sawing completion of the remaining lower diagonal slash arc
-            if (currentState == CHAIN_STATE_FOLLOWTHROUGH) {
-                arm.chainFollowThroughTicks--;
-                if (arm.chainFollowThroughTicks <= 0) {
-                    arm.resetChainfistState(data);
-                    arm.setActiveFiring(data, false, false);
-                    arm.meleeCooldownTicks = 10;
-                }
-                return;
-            }
-
-            // 5. Idle & ready: scan 4.4-block / 120-deg frontal fan and raise blade into windup
-            if (arm.meleeCooldownTicks > 0) {
-                return;
-            }
-            if (otherKind == MechWeaponKind.ARM_CHAINFIST) {
-                byte otherState = otherArm.getChainStateClient(data);
-                if (otherState == CHAIN_STATE_WINDUP || otherState == CHAIN_STATE_CLEAVING) {
-                    return;
-                }
-            }
-            List<LivingEntity> fanVictims = this.scanChainfistFanTargets(serverLevel);
-            if (!fanVictims.isEmpty()) {
-                arm.chainWindupTicks = CHAINFIST_WINDUP_TICKS;
-                data.set(arm.chainStateAcc, CHAIN_STATE_WINDUP);
-                arm.setActiveFiring(data, true, false);
-            }
-        }
-
-        private void finishChainfistSaw(ServerLevel serverLevel, ArmRuntime arm, SynchedEntityData data, boolean killedTarget) {
-            if (killedTarget) {
-                this.mech.spawnDiagonalSlashParticles(serverLevel, arm.sideSign, 0.52F, 1.00F);
-                serverLevel.playSound(null, this.mech.getX(), this.mech.getY() + 1.5D, this.mech.getZ(),
-                        ModSounds.HEAVY_MECH_CHAINFIST_SWEEP.get(), SoundSource.HOSTILE,
-                        1.05F, 1.06F + this.mech.random.nextFloat() * 0.08F);
-            } else if (arm.sawHitCount > 0) {
-                serverLevel.playSound(null, this.mech.getX(), this.mech.getY() + 1.5D, this.mech.getZ(),
-                        ModSounds.HEAVY_MECH_CHAINFIST_WINDDOWN.get(), SoundSource.HOSTILE,
-                        1.00F, 0.96F + this.mech.random.nextFloat() * 0.08F);
-            }
-            arm.sawTargetId = -1;
-            arm.sawHitCount = 0;
-            arm.sawRamp = 1.0F;
-            arm.soundCooldown = 0;
-            data.set(arm.sawTargetIdAcc, -1);
-            data.set(arm.chainRampAcc, 1.0F);
-            arm.chainFollowThroughTicks = CHAINFIST_FOLLOWTHROUGH_TICKS;
-            data.set(arm.chainStateAcc, CHAIN_STATE_FOLLOWTHROUGH);
-            arm.setActiveFiring(data, true, false);
-        }
-
-        private List<LivingEntity> scanChainfistFanTargets(ServerLevel serverLevel) {
-            Faction myFaction = this.mech.getFaction();
-            Vec3 mechPos = this.mech.position();
-            Vec3 fwd = Vec3.directionFromRotation(0.0F, this.mech.yBodyRot).normalize();
-            AABB box = this.mech.getBoundingBox().inflate(CHAINFIST_RANGE, 2.2D, CHAINFIST_RANGE);
-            return serverLevel.getEntitiesOfClass(LivingEntity.class, box, candidate -> {
-                if (candidate == this.mech || !candidate.isAlive() || candidate.isSpectator()) {
-                    return false;
-                }
-                if (!myFaction.isHostileTo(IFactionUnit.resolveFaction(candidate))) {
-                    return false;
-                }
-                if (Math.abs(candidate.getY() - mechPos.y) > 2.4D) {
-                    return false;
-                }
-                Vec3 delta = new Vec3(candidate.getX() - mechPos.x, 0.0D, candidate.getZ() - mechPos.z);
-                double horizDist = delta.length();
-                if (horizDist > CHAINFIST_RANGE) {
-                    return false;
-                }
-                Vec3 toEnemy = horizDist > 1.0E-4D ? delta.scale(1.0D / horizDist) : fwd;
-                return horizDist <= 1.2D || fwd.dot(toEnemy) >= CHAINFIST_CLEAVE_CONE_COS_HALF;
-            });
         }
 
         private List<LivingEntity> scanMeleeReachTargets(ServerLevel serverLevel, double range, float halfAngleDeg) {

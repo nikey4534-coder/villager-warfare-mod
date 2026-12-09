@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "villagerwarfare:item/mech_back_beacon_artillery"
+  }
+}

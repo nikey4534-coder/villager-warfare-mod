@@ -117,6 +117,11 @@ public class MechWeaponItem extends Item {
                                     : "tooltip.villagerwarfare.mech_arm_melee_hint")
                             .withStyle(ChatFormatting.DARK_AQUA)
             );
+        } else if (slotType == MechSlotType.BACK_DEPLOY_WEAPON) {
+            tooltipComponents.add(
+                    Component.translatable("tooltip.villagerwarfare.mech_back_deploy_hint")
+                            .withStyle(ChatFormatting.LIGHT_PURPLE)
+            );
         }
         if (this.weaponKind.isShieldGenerator()) {
             int cur = getShieldBattery(stack);

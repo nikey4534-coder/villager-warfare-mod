@@ -1,6 +1,7 @@
 package com.villagerwarfare.menu;
 
-import com.villagerwarfare.entity.mech.HeavyMechEntity;
+import com.villagerwarfare.entity.mech.AbstractModularMechEntity;
+import com.villagerwarfare.item.mech.MechChassisSpec;
 import com.villagerwarfare.item.mech.MechSlotType;
 import com.villagerwarfare.item.mech.MechWeaponItem;
 import com.villagerwarfare.registry.ModMenuTypes;
@@ -17,59 +18,72 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Container menu binding directly to a {@link HeavyMechEntity}'s 3 modular weapon hardpoints:
- * Slot 0 = Right Arm ({@link MechSlotType#ARM_WEAPON}),
- * Slot 1 = Left Arm ({@link MechSlotType#ARM_WEAPON}),
- * Slot 2 = Left Shoulder ({@link MechSlotType#SHOULDER_WEAPON}).
+ * Dynamic container menu binding to any {@link AbstractModularMechEntity} via its {@link MechChassisSpec}
+ * (e.g., 3-slot Heavy Mech or 5-slot Bastion Mech). Enforces slot types and chassis limits such as max 1 Shield Generator.
  */
 public class MechModMenu extends AbstractContainerMenu {
-    public static final int SLOT_RIGHT_ARM = HeavyMechEntity.SLOT_RIGHT_ARM;
-    public static final int SLOT_LEFT_ARM = HeavyMechEntity.SLOT_LEFT_ARM;
-    public static final int SLOT_LEFT_SHOULDER = HeavyMechEntity.SLOT_LEFT_SHOULDER;
-    public static final int MECH_SLOT_COUNT = HeavyMechEntity.WEAPON_SLOT_COUNT;
-    public static final int PLAYER_INV_START = MECH_SLOT_COUNT;
-    private static final int PLAYER_INV_END = MECH_SLOT_COUNT + 36;
-
     private final Player player;
     @Nullable
-    private final HeavyMechEntity mech;
+    private final AbstractModularMechEntity mech;
+    private final MechChassisSpec chassisSpec;
     private final Container mechContainer;
+    private final int mechSlotCount;
+    private final int playerInvStart;
+    private final int playerInvEnd;
 
     public MechModMenu(int containerId, Inventory playerInventory, int entityId) {
         this(containerId, playerInventory, resolveClientMech(playerInventory, entityId));
     }
 
-    public MechModMenu(int containerId, Inventory playerInventory, @Nullable HeavyMechEntity mech) {
+    public MechModMenu(int containerId, Inventory playerInventory, @Nullable AbstractModularMechEntity mech) {
         super(ModMenuTypes.MECH_MOD_MENU.get(), containerId);
         this.player = playerInventory.player;
         this.mech = mech;
-        this.mechContainer = mech != null ? mech.getWeaponInventory() : new SimpleContainer(MECH_SLOT_COUNT);
+        this.chassisSpec = mech != null ? mech.getChassisSpec() : MechChassisSpec.HEAVY_MECH;
+        this.mechSlotCount = this.chassisSpec.slotCount();
+        this.playerInvStart = this.mechSlotCount;
+        this.playerInvEnd = this.mechSlotCount + 36;
+        this.mechContainer = mech != null ? mech.getWeaponInventory() : new SimpleContainer(this.mechSlotCount);
 
-        this.addSlot(new MechWeaponSlot(this.mechContainer, SLOT_RIGHT_ARM, 14, 29, MechSlotType.ARM_WEAPON));
-        this.addSlot(new MechWeaponSlot(this.mechContainer, SLOT_LEFT_ARM, 14, 57, MechSlotType.ARM_WEAPON));
-        this.addSlot(new MechWeaponSlot(this.mechContainer, SLOT_LEFT_SHOULDER, 14, 85, MechSlotType.SHOULDER_WEAPON));
+        for (MechChassisSpec.SlotDef def : this.chassisSpec.slots()) {
+            this.addSlot(new MechWeaponSlot(
+                    this.mechContainer,
+                    def.index(),
+                    def.uiX(),
+                    def.uiY(),
+                    def.slotType()
+            ));
+        }
 
-        // Main backpack (27 slots), centered within 248px panel (left offset 43)
+        int invX = this.chassisSpec.playerInvX();
+        int invY = this.chassisSpec.playerInvY();
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                this.addSlot(new Slot(playerInventory, col + row * 9 + 9, 43 + col * 18, 142 + row * 18));
+                this.addSlot(new Slot(playerInventory, col + row * 9 + 9, invX + col * 18, invY + row * 18));
             }
         }
-        // Hotbar (9 slots)
         for (int col = 0; col < 9; col++) {
-            this.addSlot(new Slot(playerInventory, col, 43 + col * 18, 200));
+            this.addSlot(new Slot(playerInventory, col, invX + col * 18, invY + 58));
         }
     }
 
     @Nullable
-    private static HeavyMechEntity resolveClientMech(Inventory playerInventory, int entityId) {
+    private static AbstractModularMechEntity resolveClientMech(Inventory playerInventory, int entityId) {
         Entity entity = playerInventory.player.level().getEntity(entityId);
-        return entity instanceof HeavyMechEntity resolved ? resolved : null;
+        return entity instanceof AbstractModularMechEntity resolved ? resolved : null;
     }
 
     @Nullable
-    public HeavyMechEntity getMech() {
+    public AbstractModularMechEntity getMech() {
         return this.mech;
+    }
+
+    public MechChassisSpec getChassisSpec() {
+        return this.chassisSpec;
+    }
+
+    public int getMechSlotCount() {
+        return this.mechSlotCount;
     }
 
     @Override
@@ -81,19 +95,25 @@ public class MechModMenu extends AbstractContainerMenu {
         ItemStack sourceStack = sourceSlot.getItem();
         ItemStack copy = sourceStack.copy();
 
-        if (index < MECH_SLOT_COUNT) {
-            if (!this.moveItemStackTo(sourceStack, PLAYER_INV_START, PLAYER_INV_END, true)) {
+        if (index < this.mechSlotCount) {
+            if (!this.moveItemStackTo(sourceStack, this.playerInvStart, this.playerInvEnd, true)) {
                 return ItemStack.EMPTY;
             }
         } else {
-            if (!(sourceStack.getItem() instanceof MechWeaponItem weaponItem)) {
+            if (!(sourceStack.getItem() instanceof MechWeaponItem)) {
                 return ItemStack.EMPTY;
             }
-            if (weaponItem.getSlotType() == MechSlotType.ARM_WEAPON) {
-                if (!this.moveItemStackTo(sourceStack, SLOT_RIGHT_ARM, SLOT_LEFT_ARM + 1, false)) {
-                    return ItemStack.EMPTY;
+            boolean placed = false;
+            for (int targetSlot = 0; targetSlot < this.mechSlotCount; targetSlot++) {
+                Slot candidate = this.slots.get(targetSlot);
+                if (candidate.mayPlace(sourceStack) && !candidate.hasItem()) {
+                    if (this.moveItemStackTo(sourceStack, targetSlot, targetSlot + 1, false)) {
+                        placed = true;
+                        break;
+                    }
                 }
-            } else if (!this.moveItemStackTo(sourceStack, SLOT_LEFT_SHOULDER, SLOT_LEFT_SHOULDER + 1, false)) {
+            }
+            if (!placed) {
                 return ItemStack.EMPTY;
             }
         }
@@ -130,15 +150,20 @@ public class MechModMenu extends AbstractContainerMenu {
     }
 
     private class MechWeaponSlot extends Slot {
+        private final int slotIndex;
         private final MechSlotType expectedType;
 
-        MechWeaponSlot(Container container, int slot, int x, int y, MechSlotType expectedType) {
-            super(container, slot, x, y);
+        MechWeaponSlot(Container container, int slotIndex, int x, int y, MechSlotType expectedType) {
+            super(container, slotIndex, x, y);
+            this.slotIndex = slotIndex;
             this.expectedType = expectedType;
         }
 
         @Override
         public boolean mayPlace(ItemStack stack) {
+            if (MechModMenu.this.mech != null) {
+                return MechModMenu.this.mech.canPlaceWeaponInSlot(this.slotIndex, stack);
+            }
             return stack.getItem() instanceof MechWeaponItem weaponItem
                     && weaponItem.getSlotType() == this.expectedType;
         }

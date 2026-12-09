@@ -129,6 +129,11 @@ public final class ModItems {
             () -> new DeferredSpawnEggItem(ModEntities.HEAVY_MECH, 0xFFFFFF, 0xFFFFFF, new Item.Properties())
     );
 
+    public static final DeferredItem<DeferredSpawnEggItem> BASTION_MECH_SPAWN_EGG = ITEMS.register(
+            "bastion_mech_spawn_egg",
+            () -> new DeferredSpawnEggItem(ModEntities.BASTION_MECH, 0xFFFFFF, 0xFFFFFF, new Item.Properties())
+    );
+
     public static final DeferredItem<MechWeaponItem> MECH_ARM_GATLING = ITEMS.register(
             "mech_arm_gatling",
             () -> new MechWeaponItem(
@@ -206,6 +211,38 @@ public final class ModItems {
             () -> new MechWeaponItem(
                     MechWeaponKind.SHOULDER_SHIELD_GENERATOR,
                     new Item.Properties().stacksTo(1).durability(MechWeaponItem.SHIELD_MAX_BATTERY).rarity(Rarity.EPIC)
+            )
+    );
+
+    public static final DeferredItem<MechWeaponItem> MECH_BACK_RAILGUN = ITEMS.register(
+            "mech_back_railgun",
+            () -> new MechWeaponItem(
+                    MechWeaponKind.BACK_RAILGUN,
+                    new Item.Properties().stacksTo(1).rarity(Rarity.EPIC)
+            )
+    );
+
+    public static final DeferredItem<MechWeaponItem> MECH_BACK_SIEGE_CANNON = ITEMS.register(
+            "mech_back_siege_cannon",
+            () -> new MechWeaponItem(
+                    MechWeaponKind.BACK_SIEGE_CANNON,
+                    new Item.Properties().stacksTo(1).rarity(Rarity.EPIC)
+            )
+    );
+
+    public static final DeferredItem<MechWeaponItem> MECH_BACK_SATURATION_ROCKET = ITEMS.register(
+            "mech_back_saturation_rocket",
+            () -> new MechWeaponItem(
+                    MechWeaponKind.BACK_SATURATION_ROCKET,
+                    new Item.Properties().stacksTo(1).rarity(Rarity.EPIC)
+            )
+    );
+
+    public static final DeferredItem<MechWeaponItem> MECH_BACK_BEACON_ARTILLERY = ITEMS.register(
+            "mech_back_beacon_artillery",
+            () -> new MechWeaponItem(
+                    MechWeaponKind.BACK_BEACON_ARTILLERY,
+                    new Item.Properties().stacksTo(1).rarity(Rarity.EPIC)
             )
     );
 

@@ -1,6 +1,6 @@
 package com.villagerwarfare.client.sound;
 
-import com.villagerwarfare.entity.mech.HeavyMechEntity;
+import com.villagerwarfare.combat.IChainfistWielder;
 import com.villagerwarfare.registry.ModSounds;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -13,27 +13,28 @@ import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 
 /**
- * Loops a high-RPM chain free-spin / throttle-revving sound on the client while a Heavy Mech
- * equipped with a Heavy Chainfist has a locked-on hostile target, stopping immediately once no
- * enemy is locked.
+ * Loops a high-RPM chain free-spin / throttle-revving sound on the client while any
+ * {@link IChainfistWielder} equipped with a Heavy Chainfist has a hostile enemy within the
+ * 9.0-block revving radius, stopping immediately once no enemy remains in range.
  */
 public final class ChainfistRevSoundInstance extends AbstractTickableSoundInstance {
     private static final double AUDIBLE_START_RANGE_SQR = 40.0D * 40.0D;
     private static final Map<Integer, ChainfistRevSoundInstance> ACTIVE_SOUNDS = new HashMap<>();
 
-    private final HeavyMechEntity mech;
+    private final IChainfistWielder wielder;
     private int revTicks = 0;
 
-    public ChainfistRevSoundInstance(HeavyMechEntity mech) {
+    public ChainfistRevSoundInstance(IChainfistWielder wielder) {
         super(ModSounds.HEAVY_MECH_CHAINFIST_REV.get(), SoundSource.HOSTILE, SoundInstance.createUnseededRandom());
-        this.mech = mech;
+        this.wielder = wielder;
         this.looping = true;
         this.delay = 0;
-        this.volume = 0.50F;
+        this.volume = 0.78F;
         this.pitch = 0.95F;
         this.updatePosition();
     }
@@ -45,38 +46,39 @@ public final class ChainfistRevSoundInstance extends AbstractTickableSoundInstan
 
     @Override
     public void tick() {
-        if (!shouldPlayRevSound(this.mech)) {
+        if (!shouldPlayRevSound(this.wielder)) {
             this.stop();
             return;
         }
         this.updatePosition();
         this.revTicks++;
 
-        if (this.mech.isAnyChainfistSawingClient()) {
+        if (this.wielder.isAnyChainfistSawingClient()) {
             this.volume = Mth.approach(this.volume, 0.05F, 0.25F);
             this.pitch = 1.04F;
-        } else if (this.mech.isAnyChainfistSweepingClient()) {
+        } else if (this.wielder.isAnyChainfistSweepingClient()) {
             this.volume = Mth.approach(this.volume, 0.35F, 0.16F);
             this.pitch = 1.02F;
         } else {
-            this.volume = Mth.approach(this.volume, 0.90F, 0.16F);
+            this.volume = Mth.approach(this.volume, 0.95F, 0.16F);
             this.pitch = 0.93F + 0.07F * Mth.sin(this.revTicks * 0.18F);
         }
     }
 
     private void updatePosition() {
-        this.x = this.mech.getX();
-        this.y = this.mech.getY() + 1.5D;
-        this.z = this.mech.getZ();
+        Mob mob = this.wielder.asChainfistEntity();
+        this.x = mob.getX();
+        this.y = mob.getY() + this.wielder.getChainfistProfile().waistY();
+        this.z = mob.getZ();
     }
 
-    public static boolean shouldPlayRevSound(HeavyMechEntity mech) {
-        return mech.isAlive()
-                && !mech.isRemoved()
-                && !mech.isInGuiPreview()
-                && !mech.isUnderModification()
-                && mech.hasChainfistEquipped()
-                && mech.isCombatTargetLockedClient();
+    public static boolean shouldPlayRevSound(IChainfistWielder wielder) {
+        Mob mob = wielder.asChainfistEntity();
+        return mob.isAlive()
+                && !mob.isRemoved()
+                && !wielder.isChainfistSuppressed()
+                && wielder.hasChainfistEquipped()
+                && wielder.isChainfistCombatLockedClient();
     }
 
     public static void onClientTick(ClientTickEvent.Post event) {
@@ -94,7 +96,7 @@ public final class ChainfistRevSoundInstance extends AbstractTickableSoundInstan
         Iterator<Map.Entry<Integer, ChainfistRevSoundInstance>> it = ACTIVE_SOUNDS.entrySet().iterator();
         while (it.hasNext()) {
             ChainfistRevSoundInstance active = it.next().getValue();
-            if (!shouldPlayRevSound(active.mech)) {
+            if (!shouldPlayRevSound(active.wielder)) {
                 if (!active.isStopped()) {
                     active.stop();
                 }
@@ -109,18 +111,18 @@ public final class ChainfistRevSoundInstance extends AbstractTickableSoundInstan
 
         Vec3 camPos = mc.gameRenderer.getMainCamera().getPosition();
         for (Entity entity : level.entitiesForRendering()) {
-            if (!(entity instanceof HeavyMechEntity mech)) {
+            if (!(entity instanceof IChainfistWielder wielder)) {
                 continue;
             }
-            if (!shouldPlayRevSound(mech)) {
+            if (!shouldPlayRevSound(wielder)) {
                 continue;
             }
-            if (mech.distanceToSqr(camPos) > AUDIBLE_START_RANGE_SQR) {
+            if (entity.distanceToSqr(camPos) > AUDIBLE_START_RANGE_SQR) {
                 continue;
             }
-            if (!ACTIVE_SOUNDS.containsKey(mech.getId())) {
-                ChainfistRevSoundInstance instance = new ChainfistRevSoundInstance(mech);
-                ACTIVE_SOUNDS.put(mech.getId(), instance);
+            if (!ACTIVE_SOUNDS.containsKey(entity.getId())) {
+                ChainfistRevSoundInstance instance = new ChainfistRevSoundInstance(wielder);
+                ACTIVE_SOUNDS.put(entity.getId(), instance);
                 soundManager.play(instance);
             }
         }

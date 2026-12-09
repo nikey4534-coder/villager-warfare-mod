@@ -3,6 +3,7 @@ package com.villagerwarfare.registry;
 import com.villagerwarfare.VillagerWarfareMod;
 import com.villagerwarfare.entity.infantry.ShieldVillagerEntity;
 import com.villagerwarfare.entity.infantry.ShotgunVillagerEntity;
+import com.villagerwarfare.entity.mech.BastionMechEntity;
 import com.villagerwarfare.entity.mech.HeavyMechEntity;
 import com.villagerwarfare.entity.projectile.BaseShellEntity;
 import com.villagerwarfare.entity.projectile.GuidedMissileEntity;
@@ -82,12 +83,22 @@ public final class ModEntities {
                     .build("heavy_mech")
     );
 
+    public static final Supplier<EntityType<BastionMechEntity>> BASTION_MECH = ENTITIES.register(
+            "bastion_mech",
+            () -> EntityType.Builder.of(BastionMechEntity::new, MobCategory.CREATURE)
+                    .sized(2.15F, 3.55F)
+                    .clientTrackingRange(16)
+                    .updateInterval(2)
+                    .build("bastion_mech")
+    );
+
     public static void registerAttributes(EntityAttributeCreationEvent event) {
         event.put(QUAD_MG_TURRET.get(), QuadMgTurretEntity.createAttributes().build());
         event.put(CANNON_TURRET.get(), CannonTurretEntity.createAttributes().build());
         event.put(SHOTGUN_VILLAGER.get(), ShotgunVillagerEntity.createAttributes().build());
         event.put(SHIELD_VILLAGER.get(), ShieldVillagerEntity.createAttributes().build());
         event.put(HEAVY_MECH.get(), HeavyMechEntity.createAttributes().build());
+        event.put(BASTION_MECH.get(), BastionMechEntity.createAttributes().build());
     }
 
     private ModEntities() {

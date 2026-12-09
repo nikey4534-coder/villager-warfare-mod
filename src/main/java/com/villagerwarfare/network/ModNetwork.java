@@ -19,6 +19,11 @@ public final class ModNetwork {
                 S2CMachineDestructionPayload.STREAM_CODEC,
                 S2CMachineDestructionPayload::handleClient
         );
+        registrar.playToClient(
+                S2CArtilleryBeaconPayload.TYPE,
+                S2CArtilleryBeaconPayload.STREAM_CODEC,
+                S2CArtilleryBeaconPayload::handleClient
+        );
         registrar.playToServer(
                 C2SReloadWeaponPayload.TYPE,
                 C2SReloadWeaponPayload.STREAM_CODEC,

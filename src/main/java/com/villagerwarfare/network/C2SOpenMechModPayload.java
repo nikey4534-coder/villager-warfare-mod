@@ -1,7 +1,7 @@
 package com.villagerwarfare.network;
 
 import com.villagerwarfare.VillagerWarfareMod;
-import com.villagerwarfare.entity.mech.HeavyMechEntity;
+import com.villagerwarfare.entity.mech.AbstractModularMechEntity;
 import com.villagerwarfare.menu.MechModMenu;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.FriendlyByteBuf;
@@ -31,7 +31,7 @@ public record C2SOpenMechModPayload(int entityId) implements CustomPacketPayload
                 return;
             }
             Entity target = player.level().getEntity(payload.entityId());
-            if (!(target instanceof HeavyMechEntity mech) || !mech.isAlive() || mech.isRemoved()) {
+            if (!(target instanceof AbstractModularMechEntity mech) || !mech.isAlive() || mech.isRemoved()) {
                 return;
             }
             if (player.distanceToSqr(mech) > 6.5D * 6.5D) {
@@ -56,7 +56,7 @@ public record C2SOpenMechModPayload(int entityId) implements CustomPacketPayload
             var opened = player.openMenu(
                     new SimpleMenuProvider(
                             (id, inv, p) -> new MechModMenu(id, inv, mech),
-                            Component.translatable("screen.villagerwarfare.mech_mod")
+                            Component.translatable(mech.getChassisSpec().screenTitleKey())
                     ),
                     buf -> buf.writeVarInt(mech.getId())
             );

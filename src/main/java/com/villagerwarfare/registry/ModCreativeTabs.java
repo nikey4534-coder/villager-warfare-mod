@@ -30,6 +30,7 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.SHOTGUN_VILLAGER_SPAWN_EGG.get());
                         output.accept(ModItems.SHIELD_VILLAGER_SPAWN_EGG.get());
                         output.accept(ModItems.HEAVY_MECH_SPAWN_EGG.get());
+                        output.accept(ModItems.BASTION_MECH_SPAWN_EGG.get());
                         output.accept(ModItems.MECH_ARM_GATLING.get());
                         output.accept(ModItems.MECH_ARM_SHOTGUN.get());
                         output.accept(ModItems.MECH_ARM_BURST_RIFLE.get());
@@ -40,6 +41,10 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.MECH_ARM_SEISMIC_HAMMER.get());
                         output.accept(ModItems.MECH_ARM_PILE_BUNKER.get());
                         output.accept(ModItems.MECH_SHOULDER_SHIELD_GENERATOR.get());
+                        output.accept(ModItems.MECH_BACK_RAILGUN.get());
+                        output.accept(ModItems.MECH_BACK_SIEGE_CANNON.get());
+                        output.accept(ModItems.MECH_BACK_SATURATION_ROCKET.get());
+                        output.accept(ModItems.MECH_BACK_BEACON_ARTILLERY.get());
                     })
                     .build()
     );

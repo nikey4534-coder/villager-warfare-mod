@@ -4,7 +4,7 @@ import com.villagerwarfare.combat.WeaponDamageProfile.WeaponTrait;
 import com.villagerwarfare.config.ModServerConfig;
 import com.villagerwarfare.entity.common.Faction;
 import com.villagerwarfare.entity.common.IFactionUnit;
-import com.villagerwarfare.entity.mech.HeavyMechEntity;
+import com.villagerwarfare.entity.mech.AbstractModularMechEntity;
 import com.villagerwarfare.entity.projectile.ShellStats;
 import com.villagerwarfare.registry.ModDamageTypes;
 import java.util.List;
@@ -33,11 +33,11 @@ public final class ShieldFieldHelper {
     public static final double SHIELD_RADIUS_SQR = SHIELD_RADIUS * SHIELD_RADIUS;
     public static final double DOME_CENTER_Y_OFFSET = 0.25D;
 
-    public static Vec3 getDomeCenter(HeavyMechEntity mech) {
+    public static Vec3 getDomeCenter(AbstractModularMechEntity mech) {
         return new Vec3(mech.getX(), mech.getY() + DOME_CENTER_Y_OFFSET, mech.getZ());
     }
 
-    public static boolean isPointInsideField(HeavyMechEntity mech, Vec3 pos) {
+    public static boolean isPointInsideField(AbstractModularMechEntity mech, Vec3 pos) {
         double dx = pos.x - mech.getX();
         double dz = pos.z - mech.getZ();
         if (dx * dx + dz * dz > SHIELD_RADIUS_SQR) {
@@ -47,7 +47,7 @@ public final class ShieldFieldHelper {
     }
 
     @Nullable
-    public static Vec3 intersectRayWithDome(Vec3 segStart, Vec3 segEnd, HeavyMechEntity mech) {
+    public static Vec3 intersectRayWithDome(Vec3 segStart, Vec3 segEnd, AbstractModularMechEntity mech) {
         Vec3 center = getDomeCenter(mech);
         if (segStart.distanceToSqr(center) <= SHIELD_RADIUS_SQR && segStart.y >= mech.getY() - 0.25D) {
             return null;
@@ -108,20 +108,20 @@ public final class ShieldFieldHelper {
     ) {
         Faction attackerFaction = shooter != null ? IFactionUnit.resolveFaction(shooter) : Faction.NEUTRAL;
         AABB box = new AABB(segStart, segEnd).inflate(SHIELD_RADIUS + 1.5D);
-        List<HeavyMechEntity> mechs = level.getEntitiesOfClass(
-                HeavyMechEntity.class,
+        List<AbstractModularMechEntity> mechs = level.getEntitiesOfClass(
+                AbstractModularMechEntity.class,
                 box,
-                HeavyMechEntity::canInterceptWithShield
+                AbstractModularMechEntity::canInterceptWithShield
         );
         if (mechs.isEmpty()) {
             return null;
         }
 
-        HeavyMechEntity closestMech = null;
+        AbstractModularMechEntity closestMech = null;
         Vec3 closestHit = null;
         double closestDistSqr = Double.MAX_VALUE;
 
-        for (HeavyMechEntity mech : mechs) {
+        for (AbstractModularMechEntity mech : mechs) {
             if (!isHostileOrExternal(mech.getFaction(), attackerFaction, shooter, mech)) {
                 continue;
             }
@@ -160,20 +160,20 @@ public final class ShieldFieldHelper {
     ) {
         Faction attackerFaction = owner != null ? IFactionUnit.resolveFaction(owner) : Faction.NEUTRAL;
         AABB box = new AABB(segStart, segEnd).inflate(SHIELD_RADIUS + 1.5D);
-        List<HeavyMechEntity> mechs = level.getEntitiesOfClass(
-                HeavyMechEntity.class,
+        List<AbstractModularMechEntity> mechs = level.getEntitiesOfClass(
+                AbstractModularMechEntity.class,
                 box,
-                HeavyMechEntity::canInterceptWithShield
+                AbstractModularMechEntity::canInterceptWithShield
         );
         if (mechs.isEmpty()) {
             return null;
         }
 
-        HeavyMechEntity closestMech = null;
+        AbstractModularMechEntity closestMech = null;
         Vec3 closestHit = null;
         double closestDistSqr = Double.MAX_VALUE;
 
-        for (HeavyMechEntity mech : mechs) {
+        for (AbstractModularMechEntity mech : mechs) {
             if (!isHostileOrExternal(mech.getFaction(), attackerFaction, owner, mech)) {
                 continue;
             }
@@ -215,12 +215,12 @@ public final class ShieldFieldHelper {
         Vec3 victimCenter = victimRoot.getBoundingBox().getCenter();
 
         AABB box = new AABB(victimRoot.position(), victimRoot.position()).inflate(SHIELD_RADIUS + 1.5D);
-        List<HeavyMechEntity> mechs = level.getEntitiesOfClass(
-                HeavyMechEntity.class,
+        List<AbstractModularMechEntity> mechs = level.getEntitiesOfClass(
+                AbstractModularMechEntity.class,
                 box,
-                HeavyMechEntity::canInterceptWithShield
+                AbstractModularMechEntity::canInterceptWithShield
         );
-        for (HeavyMechEntity mech : mechs) {
+        for (AbstractModularMechEntity mech : mechs) {
             boolean protectedAlly = victimRoot == mech || mech.getFaction().isAlliedTo(victimFaction);
             if (!protectedAlly) {
                 continue;
@@ -278,12 +278,12 @@ public final class ShieldFieldHelper {
         Vec3 victimCenter = victim.getBoundingBox().getCenter();
 
         AABB box = victim.getBoundingBox().inflate(SHIELD_RADIUS + 1.5D);
-        List<HeavyMechEntity> mechs = serverLevel.getEntitiesOfClass(
-                HeavyMechEntity.class,
+        List<AbstractModularMechEntity> mechs = serverLevel.getEntitiesOfClass(
+                AbstractModularMechEntity.class,
                 box,
-                HeavyMechEntity::canInterceptWithShield
+                AbstractModularMechEntity::canInterceptWithShield
         );
-        for (HeavyMechEntity mech : mechs) {
+        for (AbstractModularMechEntity mech : mechs) {
             boolean protectedUnit = victim == mech || mech.getFaction().isAlliedTo(victimFaction);
             if (!protectedUnit) {
                 continue;
@@ -327,7 +327,7 @@ public final class ShieldFieldHelper {
             Faction mechFaction,
             Faction attackerFaction,
             @Nullable Entity attacker,
-            HeavyMechEntity mech
+            AbstractModularMechEntity mech
     ) {
         if (attacker == null) {
             return true;

@@ -21,7 +21,11 @@ public enum MechWeaponKind {
     ARM_CHAINFIST((byte) 7, MechSlotType.ARM_WEAPON, "mech_arm_chainfist", 4.4D, 3.1D, false),
     ARM_SEISMIC_HAMMER((byte) 8, MechSlotType.ARM_WEAPON, "mech_arm_seismic_hammer", 4.2D, 3.0D, false),
     ARM_PILE_BUNKER((byte) 9, MechSlotType.ARM_WEAPON, "mech_arm_pile_bunker", 3.8D, 2.9D, false),
-    SHOULDER_SHIELD_GENERATOR((byte) 10, MechSlotType.SHOULDER_WEAPON, "mech_shoulder_shield_generator", 5.0D, 0.0D, false);
+    SHOULDER_SHIELD_GENERATOR((byte) 10, MechSlotType.SHOULDER_WEAPON, "mech_shoulder_shield_generator", 5.0D, 0.0D, false),
+    BACK_RAILGUN((byte) 11, MechSlotType.BACK_DEPLOY_WEAPON, "mech_back_railgun", 78.0D, 58.0D, true),
+    BACK_SIEGE_CANNON((byte) 12, MechSlotType.BACK_DEPLOY_WEAPON, "mech_back_siege_cannon", 76.0D, 56.0D, true),
+    BACK_SATURATION_ROCKET((byte) 13, MechSlotType.BACK_DEPLOY_WEAPON, "mech_back_saturation_rocket", 68.0D, 48.0D, true),
+    BACK_BEACON_ARTILLERY((byte) 14, MechSlotType.BACK_DEPLOY_WEAPON, "mech_back_beacon_artillery", 80.0D, 60.0D, true);
 
     public static final WeaponDamageProfile CHAINFIST_DAMAGE_PROFILE = WeaponDamageProfile.builder()
             .melee()
@@ -129,6 +133,10 @@ public enum MechWeaponKind {
         return this == SHOULDER_SHIELD_GENERATOR;
     }
 
+    public boolean isBackDeployWeapon() {
+        return this.slotType == MechSlotType.BACK_DEPLOY_WEAPON;
+    }
+
     @Nullable
     public WeaponDamageProfile weaponDamageProfile() {
         return switch (this) {
@@ -177,6 +185,10 @@ public enum MechWeaponKind {
             case SHOULDER_MISSILE_POD -> ShellStats.HEAVY_MECH_MISSILE;
             case SHOULDER_HOWITZER -> ShellStats.MECH_SHOULDER_HOWITZER_SHELL;
             case SHOULDER_ANTI_MATERIEL -> ShellStats.MECH_ANTI_MATERIEL_ROUND;
+            case BACK_RAILGUN -> ShellStats.BASTION_RAILGUN_BEAM;
+            case BACK_SIEGE_CANNON -> ShellStats.BASTION_SIEGE_SHELL;
+            case BACK_SATURATION_ROCKET -> ShellStats.BASTION_SATURATION_ROCKET;
+            case BACK_BEACON_ARTILLERY -> ShellStats.BASTION_BEACON_STRIKE;
             case NONE, ARM_CHAINFIST, ARM_SEISMIC_HAMMER, ARM_PILE_BUNKER, SHOULDER_SHIELD_GENERATOR -> null;
         };
     }

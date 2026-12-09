@@ -6,7 +6,7 @@ import com.mojang.math.Axis;
 import com.villagerwarfare.client.screen.MechModScreen;
 import com.villagerwarfare.client.screen.WeaponModScreen;
 import com.villagerwarfare.combat.RaycastHelper;
-import com.villagerwarfare.entity.mech.HeavyMechEntity;
+import com.villagerwarfare.entity.mech.AbstractModularMechEntity;
 import com.villagerwarfare.item.IFirearmItem;
 import com.villagerwarfare.item.IModifiableWeapon;
 import com.villagerwarfare.item.attachment.OpticStyle;
@@ -74,7 +74,7 @@ public final class ClientInputHandler {
     private static boolean holdingBreath = false;
     private static int measuredRangeMeters = -1;
     @Nullable
-    private static HeavyMechEntity hoveredModifiableMech = null;
+    private static AbstractModularMechEntity hoveredModifiableMech = null;
 
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(RELOAD_KEY);
@@ -114,12 +114,12 @@ public final class ClientInputHandler {
     }
 
     @Nullable
-    public static HeavyMechEntity getHoveredModifiableMech() {
+    public static AbstractModularMechEntity getHoveredModifiableMech() {
         return hoveredModifiableMech;
     }
 
     @Nullable
-    public static HeavyMechEntity findCrosshairTargetMech(Minecraft mc, double maxDistance) {
+    public static AbstractModularMechEntity findCrosshairTargetMech(Minecraft mc, double maxDistance) {
         if (mc.player == null || mc.level == null) {
             return null;
         }
@@ -135,7 +135,7 @@ public final class ClientInputHandler {
                 0.15D
         );
         if (hit.kind() == RaycastHelper.HitKind.ENTITY
-                && hit.rootEntity() instanceof HeavyMechEntity mech
+                && hit.rootEntity() instanceof AbstractModularMechEntity mech
                 && mech.isAlive()
                 && mech.canBeModifiedBy(mc.player)) {
             return mech;

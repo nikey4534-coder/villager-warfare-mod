@@ -429,6 +429,120 @@ public record ShellStats(
                     .build()
     );
 
+    /**
+     * [重] 堡垒机甲背部架设 · 超重型磁轨炮：蓄力贯穿高能射束（62 基础穿甲，最多贯穿 5 目标，特攻巨型/重甲/建筑/盾卫）。
+     */
+    public static final ShellStats BASTION_RAILGUN_BEAM = new ShellStats(
+            "bastion_railgun_beam",
+            62.0F,
+            78.0D,
+            0.0D,
+            1.0D,
+            0.05F,
+            5,
+            0.84F,
+            0.0F,
+            0.85F,
+            20,
+            0x48F5FF,
+            0.22F,
+            ModDamageTypes.ARMOR_PIERCING,
+            WeaponDamageProfile.builder()
+                    .ranged()
+                    .trait(WeaponTrait.ANTI_ARMORED)
+                    .trait(WeaponTrait.ANTI_STRUCTURE)
+                    .trait(WeaponTrait.ANTI_SHIELDED)
+                    .bonus(UnitTag.MASSIVE, 1.55F)
+                    .bonus(UnitTag.ARMORED, 1.50F)
+                    .bonus(UnitTag.STRUCTURE, 1.50F)
+                    .bonus(UnitTag.SHIELDED, 1.40F)
+                    .build()
+    );
+
+    /**
+     * [重] 堡垒机甲背部架设 · 攻城巨炮：大口径抛物线重型高爆弹（46 基础 + 7.5 格巨幅爆破，强效拆建筑与轰击重甲）。
+     */
+    public static final ShellStats BASTION_SIEGE_SHELL = new ShellStats(
+            "bastion_siege_shell",
+            46.0F,
+            2.55D,
+            0.036D,
+            0.995D,
+            0.65F,
+            0,
+            1.0F,
+            7.5F,
+            1.35F,
+            200,
+            0xFF5A1F,
+            0.22F,
+            ModDamageTypes.HIGH_EXPLOSIVE_SHELL,
+            WeaponDamageProfile.builder()
+                    .ranged()
+                    .trait(WeaponTrait.ANTI_ARMORED)
+                    .trait(WeaponTrait.ANTI_STRUCTURE)
+                    .bonus(UnitTag.STRUCTURE, 1.70F)
+                    .bonus(UnitTag.ARMORED, 1.40F)
+                    .bonus(UnitTag.MASSIVE, 1.30F)
+                    .build()
+    );
+
+    /**
+     * [重] 堡垒机甲背部架设 · 饱和火箭炮：12 联装覆盖式火箭弹幕（11.5 直击 + 3.4 格溅射，大面积压制步兵集群）。
+     */
+    public static final ShellStats BASTION_SATURATION_ROCKET = new ShellStats(
+            "bastion_saturation_rocket",
+            11.5F,
+            2.15D,
+            0.030D,
+            0.994D,
+            3.8F,
+            0,
+            1.0F,
+            3.4F,
+            0.60F,
+            180,
+            0xFF942E,
+            0.11F,
+            ModDamageTypes.HIGH_EXPLOSIVE_SHELL,
+            WeaponDamageProfile.builder()
+                    .ranged()
+                    .trait(WeaponTrait.ANTI_LIGHT)
+                    .bonus(UnitTag.LIGHT, 1.40F)
+                    .bonus(UnitTag.INFANTRY, 1.35F)
+                    .bonus(UnitTag.BIOLOGICAL, 1.25F)
+                    .build()
+    );
+
+    /**
+     * [重] 堡垒机甲背部架设 · 信标制导炮：先激光锁定标记区域再天降重型攻城弹打击（68 伤 + 6.8 格高爆）。
+     */
+    public static final ShellStats BASTION_BEACON_STRIKE = new ShellStats(
+            "bastion_beacon_strike",
+            68.0F,
+            3.5D,
+            0.0D,
+            1.0D,
+            0.0F,
+            0,
+            1.0F,
+            6.8F,
+            1.50F,
+            60,
+            0xFF3B24,
+            0.26F,
+            ModDamageTypes.HIGH_EXPLOSIVE_SHELL,
+            WeaponDamageProfile.builder()
+                    .ranged()
+                    .trait(WeaponTrait.ANTI_ARMORED)
+                    .trait(WeaponTrait.ANTI_STRUCTURE)
+                    .trait(WeaponTrait.ANTI_SHIELDED)
+                    .bonus(UnitTag.STRUCTURE, 1.80F)
+                    .bonus(UnitTag.ARMORED, 1.50F)
+                    .bonus(UnitTag.MASSIVE, 1.45F)
+                    .build()
+    );
+
     private static final Map<String, ShellStats> REGISTRY = Map.ofEntries(
             Map.entry(QUAD_MG_ROUND.id(), QUAD_MG_ROUND),
             Map.entry(SHOTGUN_PELLET.id(), SHOTGUN_PELLET),
@@ -443,7 +557,11 @@ public record ShellStats(
             Map.entry(MECH_HEAVY_SHOTGUN_PELLET.id(), MECH_HEAVY_SHOTGUN_PELLET),
             Map.entry(MECH_BURST_RIFLE_ROUND.id(), MECH_BURST_RIFLE_ROUND),
             Map.entry(MECH_SHOULDER_HOWITZER_SHELL.id(), MECH_SHOULDER_HOWITZER_SHELL),
-            Map.entry(MECH_ANTI_MATERIEL_ROUND.id(), MECH_ANTI_MATERIEL_ROUND)
+            Map.entry(MECH_ANTI_MATERIEL_ROUND.id(), MECH_ANTI_MATERIEL_ROUND),
+            Map.entry(BASTION_RAILGUN_BEAM.id(), BASTION_RAILGUN_BEAM),
+            Map.entry(BASTION_SIEGE_SHELL.id(), BASTION_SIEGE_SHELL),
+            Map.entry(BASTION_SATURATION_ROCKET.id(), BASTION_SATURATION_ROCKET),
+            Map.entry(BASTION_BEACON_STRIKE.id(), BASTION_BEACON_STRIKE)
     );
 
     public static ShellStats byId(String id) {

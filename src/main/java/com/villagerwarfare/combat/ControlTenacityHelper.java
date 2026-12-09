@@ -1,6 +1,7 @@
 package com.villagerwarfare.combat;
 
 import com.villagerwarfare.entity.common.IFactionUnit;
+import com.villagerwarfare.entity.mech.AbstractModularMechEntity;
 import com.villagerwarfare.registry.ModEffects;
 import net.minecraft.core.Holder;
 import net.minecraft.world.effect.MobEffect;
@@ -70,6 +71,11 @@ public final class ControlTenacityHelper {
         return BIOLOGICAL_TOXINS.contains(effect);
     }
 
+    public static boolean isDisplacementImmune(Entity root) {
+        return UnitTagHelper.isStructure(root)
+                || (root instanceof AbstractModularMechEntity mech && mech.isDisplacementAnchored());
+    }
+
     /**
      * 统一施加可控的实体冲量，修复原版 Entity#push 无视 KNOCKBACK_RESISTANCE 与重甲韧性的问题。
      */
@@ -78,7 +84,7 @@ public final class ControlTenacityHelper {
         if (root == null || root.level().isClientSide()) {
             return;
         }
-        if (UnitTagHelper.isStructure(root)) {
+        if (isDisplacementImmune(root)) {
             return;
         }
 
@@ -112,7 +118,7 @@ public final class ControlTenacityHelper {
         if (entity.level().isClientSide()) {
             return;
         }
-        if (UnitTagHelper.isStructure(entity)) {
+        if (isDisplacementImmune(entity)) {
             event.setCanceled(true);
             return;
         }
@@ -145,7 +151,7 @@ public final class ControlTenacityHelper {
         if (root == null || root.level().isClientSide()) {
             return;
         }
-        if (UnitTagHelper.isStructure(root)) {
+        if (isDisplacementImmune(root)) {
             event.setKnockbackVelocity(Vec3.ZERO);
             return;
         }

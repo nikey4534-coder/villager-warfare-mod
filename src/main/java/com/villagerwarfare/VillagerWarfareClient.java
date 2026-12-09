@@ -7,12 +7,15 @@ import com.villagerwarfare.client.particle.MuzzleFlashParticle;
 import com.villagerwarfare.client.particle.VoxelDebrisParticle;
 import com.villagerwarfare.client.particle.VoxelSmokeParticle;
 import com.villagerwarfare.client.renderer.BaseShellRenderer;
+import com.villagerwarfare.client.renderer.BastionMechRenderer;
 import com.villagerwarfare.client.renderer.CannonTurretRenderer;
+import com.villagerwarfare.client.renderer.ClientBastionVfxRenderer;
 import com.villagerwarfare.client.renderer.ClientDebrisManager;
 import com.villagerwarfare.client.renderer.ClientTracerManager;
 import com.villagerwarfare.client.renderer.GuidedMissileRenderer;
 import com.villagerwarfare.client.renderer.HeavyMechRenderer;
 import com.villagerwarfare.client.renderer.QuadMgTurretRenderer;
+import com.villagerwarfare.client.renderer.ShieldDomeRenderer;
 import com.villagerwarfare.client.renderer.ShieldVillagerRenderer;
 import com.villagerwarfare.client.renderer.ShotgunVillagerRenderer;
 import com.villagerwarfare.client.screen.MechModScreen;
@@ -21,6 +24,7 @@ import com.villagerwarfare.client.sound.ChainfistRevSoundInstance;
 import com.villagerwarfare.client.sound.ChainfistSawSoundInstance;
 import com.villagerwarfare.client.tooltip.UnitTagTooltipHandler;
 import com.villagerwarfare.item.AssaultRifleItem;
+import com.villagerwarfare.network.S2CArtilleryBeaconPayload;
 import com.villagerwarfare.network.S2CMachineDestructionPayload;
 import com.villagerwarfare.network.S2CTracerPayload;
 import com.villagerwarfare.registry.ModEntities;
@@ -61,7 +65,11 @@ public final class VillagerWarfareClient {
         S2CMachineDestructionPayload.setClientHandler(ClientDebrisManager::handleDestruction);
         NeoForge.EVENT_BUS.addListener(ClientDebrisManager::onClientTick);
         NeoForge.EVENT_BUS.addListener(ClientDebrisManager::onRenderLevelStage);
-        NeoForge.EVENT_BUS.addListener(HeavyMechRenderer::onRenderLevelStage);
+        NeoForge.EVENT_BUS.addListener(ShieldDomeRenderer::onRenderLevelStage);
+
+        S2CArtilleryBeaconPayload.setClientHandler(ClientBastionVfxRenderer::handleBeaconPayload);
+        NeoForge.EVENT_BUS.addListener(ClientBastionVfxRenderer::onClientTick);
+        NeoForge.EVENT_BUS.addListener(ClientBastionVfxRenderer::onRenderLevelStage);
 
         NeoForge.EVENT_BUS.addListener(ClientInputHandler::onInteractionKeyTriggered);
         NeoForge.EVENT_BUS.addListener(ClientInputHandler::onClientTickPre);
@@ -116,6 +124,7 @@ public final class VillagerWarfareClient {
         event.registerEntityRenderer(ModEntities.SHOTGUN_VILLAGER.get(), ShotgunVillagerRenderer::new);
         event.registerEntityRenderer(ModEntities.SHIELD_VILLAGER.get(), ShieldVillagerRenderer::new);
         event.registerEntityRenderer(ModEntities.HEAVY_MECH.get(), HeavyMechRenderer::new);
+        event.registerEntityRenderer(ModEntities.BASTION_MECH.get(), BastionMechRenderer::new);
     }
 
     private static void onRegisterParticles(RegisterParticleProvidersEvent event) {

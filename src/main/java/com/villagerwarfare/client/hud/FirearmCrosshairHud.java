@@ -3,7 +3,7 @@ package com.villagerwarfare.client.hud;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.villagerwarfare.VillagerWarfareMod;
 import com.villagerwarfare.client.input.ClientInputHandler;
-import com.villagerwarfare.entity.mech.HeavyMechEntity;
+import com.villagerwarfare.entity.mech.AbstractModularMechEntity;
 import com.villagerwarfare.item.AssaultRifleItem;
 import com.villagerwarfare.item.IFirearmItem;
 import com.villagerwarfare.item.attachment.OpticStyle;
@@ -108,7 +108,7 @@ public final class FirearmCrosshairHud {
     }
 
     private static void renderMechPromptIfTarget(GuiGraphics gui, Minecraft mc) {
-        HeavyMechEntity mech = ClientInputHandler.getHoveredModifiableMech();
+        AbstractModularMechEntity mech = ClientInputHandler.getHoveredModifiableMech();
         if (mech == null || !mech.isAlive()) {
             return;
         }

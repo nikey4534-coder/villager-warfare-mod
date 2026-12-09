@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "villagerwarfare:heavy_mech"
+    "villagerwarfare:heavy_mech",
+    "villagerwarfare:bastion_mech"
   ]
 }

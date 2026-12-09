@@ -122,6 +122,8 @@ public final class ClientDebrisManager {
             spawnDroppedShieldDebris(level, random, baseCenter, payload.turretYaw());
         } else if (payload.profileId() == S2CMachineDestructionPayload.PROFILE_HEAVY_MECH) {
             spawnHeavyMechDebris(level, random, baseCenter, payload.turretYaw());
+        } else if (payload.profileId() == S2CMachineDestructionPayload.PROFILE_BASTION_MECH) {
+            spawnBastionMechDebris(level, random, baseCenter, payload.turretYaw());
         } else {
             spawnQuadMgTurretDebris(level, random, baseCenter, payload.turretYaw(), payload.turretPitch());
         }
@@ -547,6 +549,93 @@ public final class ClientDebrisManager {
             level.addParticle(ModParticles.VOXEL_SMOKE.get(),
                     base.x + Math.cos(ang) * 0.95D, base.y + 0.50D, base.z + Math.sin(ang) * 0.95D,
                     Math.cos(ang) * 0.18D, 0.05D, Math.sin(ang) * 0.18D);
+        }
+    }
+
+    private static void spawnBastionMechDebris(
+            ClientLevel level,
+            RandomSource rng,
+            Vec3 base,
+            float bodyYawDeg
+    ) {
+        Vec3 fwd = Vec3.directionFromRotation(0.0F, bodyYawDeg).normalize();
+        Vec3 right = horizontalRight(fwd);
+        Vec3 left = right.scale(-1.0D);
+        Vec3 blastCore = base.add(0.0D, 1.95D, 0.0D);
+
+        // 1. Massive fortress glacis chest armor & glowing rear exhaust radiator grates
+        Vec3[] chestPlates = {
+                base.add(0.0D, 2.50D, 0.0D).add(fwd.scale(0.45D)),
+                base.add(0.0D, 2.40D, 0.0D).add(right.scale(0.65D)),
+                base.add(0.0D, 2.40D, 0.0D).add(left.scale(0.65D)),
+                base.add(0.0D, 2.65D, 0.0D).add(fwd.scale(0.10D))
+        };
+        int[] plateCols = {COL_ARMOR_SLATE, COL_OLIVE, COL_OLIVE_DARK, COL_GUNMETAL};
+        for (int i = 0; i < chestPlates.length; i++) {
+            Vec3 p = chestPlates[i];
+            addPiece(new DebrisPiece(p, radialBurst(p, blastCore, rng, 0.46D, 0.56D), -bodyYawDeg, 0,
+                    randSpin(rng, 12), randSpin(rng, 12), randSpin(rng, 12),
+                    0.96F, 0.72F, 0.54F, plateCols[i], false, true, 112 + rng.nextInt(30)));
+        }
+
+        // Rear glowing orange exhaust radiator slats
+        for (int s : new int[]{-1, 1}) {
+            Vec3 exhaustPos = base.add(0.0D, 2.25D, 0.0D).add(fwd.scale(-0.78D)).add(right.scale(s * 0.34D));
+            addPiece(new DebrisPiece(exhaustPos, radialBurst(exhaustPos, blastCore, rng, 0.44D, 0.58D), -bodyYawDeg, 0,
+                    randSpin(rng, 22), randSpin(rng, 22), randSpin(rng, 22),
+                    0.40F, 0.46F, 0.20F, COL_GLOW_AMBER, true, true, 96 + rng.nextInt(25)));
+        }
+
+        // 2. Command cupola visor & dorsal gantry core
+        Vec3 headPos = base.add(0.0D, 3.15D, 0.0D).add(fwd.scale(0.18D));
+        addPiece(new DebrisPiece(headPos, radialBurst(headPos, blastCore, rng, 0.34D, 0.68D), -bodyYawDeg, 0,
+                randSpin(rng, 16), randSpin(rng, 16), randSpin(rng, 16),
+                0.68F, 0.42F, 0.62F, COL_ARMOR_SLATE, false, true, 105 + rng.nextInt(25)));
+        addPiece(new DebrisPiece(headPos.add(fwd.scale(0.20D)), radialBurst(headPos, blastCore, rng, 0.40D, 0.74D), 0, 0,
+                randSpin(rng, 24), randSpin(rng, 24), randSpin(rng, 24),
+                0.56F, 0.16F, 0.14F, COL_GLOW_CYAN, true, false, 92 + rng.nextInt(20)));
+
+        // Dorsal heavy weapon gantry & barrel chunks
+        Vec3 gantryPos = base.add(0.0D, 3.60D, 0.0D).add(fwd.scale(0.15D));
+        addPiece(new DebrisPiece(gantryPos, radialBurst(gantryPos, blastCore, rng, 0.42D, 0.62D).add(fwd.scale(0.22D)),
+                -bodyYawDeg, 0, randSpin(rng, 14), randSpin(rng, 14), randSpin(rng, 12),
+                0.58F, 0.48F, 1.35F, COL_GUNMETAL_LIGHT, false, true, 114 + rng.nextInt(28)));
+
+        // 3. Twin shoulder housings + dual heavy arms
+        for (int side : new int[]{-1, 1}) {
+            Vec3 shPos = base.add(0.0D, 3.12D, 0.0D).add(right.scale(side * 0.90D));
+            addPiece(new DebrisPiece(shPos, radialBurst(shPos, blastCore, rng, 0.45D, 0.58D), -bodyYawDeg, 0,
+                    randSpin(rng, 16), randSpin(rng, 16), randSpin(rng, 16),
+                    0.66F, 0.56F, 0.72F, COL_OLIVE, false, true, 108 + rng.nextInt(25)));
+
+            Vec3 armPos = base.add(0.0D, 2.00D, 0.0D).add(right.scale(side * 1.12D));
+            addPiece(new DebrisPiece(armPos, radialBurst(armPos, blastCore, rng, 0.40D, 0.44D), -bodyYawDeg, 0,
+                    randSpin(rng, 13), randSpin(rng, 13), randSpin(rng, 13),
+                    0.56F, 1.05F, 0.58F, COL_GUNMETAL, false, true, 104 + rng.nextInt(25)));
+
+            Vec3 legPos = base.add(0.0D, 0.75D, 0.0D).add(right.scale(side * 0.55D));
+            addPiece(new DebrisPiece(legPos, radialBurst(legPos, blastCore, rng, 0.34D, 0.36D), -bodyYawDeg, 0,
+                    randSpin(rng, 10), randSpin(rng, 10), randSpin(rng, 10),
+                    0.62F, 0.92F, 0.62F, COL_ARMOR_SLATE, false, false, 110 + rng.nextInt(25)));
+        }
+
+        // 4. 4 hydraulic anchor outrigger struts + hazard spades
+        for (int sx : new int[]{-1, 1}) {
+            for (int sz : new int[]{-1, 1}) {
+                Vec3 legOut = base.add(right.scale(sx * 0.85D)).add(fwd.scale(sz * 0.65D)).add(0.0D, 0.55D, 0.0D);
+                int col = ((sx + sz) == 0) ? COL_HAZARD_YELLOW : COL_GUNMETAL_DARK;
+                addPiece(new DebrisPiece(legOut, radialBurst(legOut, blastCore, rng, 0.36D, 0.34D), -bodyYawDeg, 0,
+                        randSpin(rng, 12), randSpin(rng, 12), randSpin(rng, 12),
+                        0.44F, 0.32F, 0.66F, col, false, false, 100 + rng.nextInt(25)));
+            }
+        }
+
+        // Wide ground dust shockwave
+        for (int i = 0; i < 18; i++) {
+            double ang = (Math.PI * 2.0D * i) / 18.0D;
+            level.addParticle(ModParticles.VOXEL_SMOKE.get(),
+                    base.x + Math.cos(ang) * 1.25D, base.y + 0.55D, base.z + Math.sin(ang) * 1.25D,
+                    Math.cos(ang) * 0.24D, 0.07D, Math.sin(ang) * 0.24D);
         }
     }
 
