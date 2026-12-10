@@ -1,27 +1,18 @@
 package com.villagerwarfare.entity.turret;
 
-import com.villagerwarfare.ai.TurretAimController;
-import com.villagerwarfare.combat.MachineDestructionHelper;
 import com.villagerwarfare.combat.RaycastHelper;
 import com.villagerwarfare.combat.UnitTag;
 import com.villagerwarfare.combat.UnitTagHelper;
-import com.villagerwarfare.entity.common.Faction;
-import com.villagerwarfare.entity.common.IFactionUnit;
 import com.villagerwarfare.entity.projectile.ShellStats;
 import com.villagerwarfare.network.S2CMachineDestructionPayload;
-import java.util.Comparator;
 import java.util.List;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
-import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -31,24 +22,14 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
-import software.bernie.geckolib.animatable.GeoEntity;
-import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.animation.AnimatableManager;
 import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.PlayState;
 import software.bernie.geckolib.animation.RawAnimation;
-import software.bernie.geckolib.util.GeckoLibUtil;
 
 /**
  * [塔] 四联装机枪塔：固定部署、360° 独立旋转索敌、超高射速交替扫射压制。
  */
-public class QuadMgTurretEntity extends Mob implements GeoEntity, IFactionUnit {
-    private static final EntityDataAccessor<Integer> DATA_FACTION =
-            SynchedEntityData.defineId(QuadMgTurretEntity.class, EntityDataSerializers.INT);
-    private static final EntityDataAccessor<Float> DATA_TURRET_YAW =
-            SynchedEntityData.defineId(QuadMgTurretEntity.class, EntityDataSerializers.FLOAT);
-    private static final EntityDataAccessor<Float> DATA_TURRET_PITCH =
-            SynchedEntityData.defineId(QuadMgTurretEntity.class, EntityDataSerializers.FLOAT);
+public class QuadMgTurretEntity extends AbstractTurretEntity {
     private static final EntityDataAccessor<Boolean> DATA_FIRING =
             SynchedEntityData.defineId(QuadMgTurretEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> DATA_FIRE_SEQ =
@@ -66,30 +47,23 @@ public class QuadMgTurretEntity extends Mob implements GeoEntity, IFactionUnit {
 
     // Local barrel offsets relative to barrel_pitch pivot in blocks: (right, up, forward)
     private static final double[][] BARREL_OFFSETS = {
-            {-0.2625D, 0.15D, 1.925D}, // top-left
-            {0.2625D, 0.15D, 1.925D},  // top-right
+            {-0.2625D, 0.15D, 1.925D},  // top-left
+            {0.2625D, 0.15D, 1.925D},   // top-right
             {-0.2625D, -0.15D, 1.925D}, // bottom-left
             {0.2625D, -0.15D, 1.925D}   // bottom-right
     };
-
-    private final AnimatableInstanceCache animCache = GeckoLibUtil.createInstanceCache(this);
-    private final TurretAimController aimController = new TurretAimController(16.0F, 11.0F, -42.0F, 35.0F);
 
     private int scanCooldown = 0;
     private int fireAccumulator = FIRE_ACCUM_IDLE_READY;
     private int soundCooldown = 0;
     private int barrelIndex = 0;
     private float idleScanPhase = 0.0F;
-    private boolean destructionTriggered = false;
 
-    // Client interpolation & recoil state
-    private float prevClientYaw = 0.0F;
-    private float prevClientPitch = 0.0F;
     private int lastClientFireSeq = 0;
     private final float[] barrelRecoil = new float[4];
 
     public QuadMgTurretEntity(EntityType<? extends QuadMgTurretEntity> entityType, Level level) {
-        super(entityType, level);
+        super(entityType, level, 16.0F, 11.0F, -42.0F, 35.0F);
         this.xpReward = 10;
     }
 
@@ -105,38 +79,12 @@ public class QuadMgTurretEntity extends Mob implements GeoEntity, IFactionUnit {
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
-        builder.define(DATA_FACTION, Faction.EMERALD.id());
-        builder.define(DATA_TURRET_YAW, 0.0F);
-        builder.define(DATA_TURRET_PITCH, 0.0F);
         builder.define(DATA_FIRING, false);
         builder.define(DATA_FIRE_SEQ, 0);
     }
 
     @Override
-    protected void registerGoals() {
-        // Stationary turret uses dedicated server tick targeting & TurretAimController
-    }
-
-    @Override
-    public void tick() {
-        super.tick();
-
-        // Keep stationary turret base locked neatly in place
-        this.setYRot(0.0F);
-        this.yRotO = 0.0F;
-        this.yBodyRot = 0.0F;
-        this.yBodyRotO = 0.0F;
-        this.yHeadRot = this.getTurretYaw();
-        this.yHeadRotO = this.prevClientYaw;
-
-        if (!this.level().isClientSide) {
-            this.tickServerCombat();
-        } else {
-            this.tickClientVisuals();
-        }
-    }
-
-    private void tickServerCombat() {
+    protected void tickServerTurret(ServerLevel serverLevel) {
         if (this.soundCooldown > 0) {
             this.soundCooldown--;
         }
@@ -166,7 +114,7 @@ public class QuadMgTurretEntity extends Mob implements GeoEntity, IFactionUnit {
             if (this.aimController.isAlignedWithin(8.0F) && this.hasLineOfSight(currentTarget)) {
                 firingNow = true;
                 this.fireAccumulator += FIRE_ACCUM_NUM;
-                if (this.fireAccumulator >= FIRE_ACCUM_DENOM && this.level() instanceof ServerLevel serverLevel) {
+                if (this.fireAccumulator >= FIRE_ACCUM_DENOM) {
                     this.fireAccumulator -= FIRE_ACCUM_DENOM;
                     this.fireNextBarrel(serverLevel);
                 }
@@ -182,14 +130,13 @@ public class QuadMgTurretEntity extends Mob implements GeoEntity, IFactionUnit {
             this.fireAccumulator = Math.min(FIRE_ACCUM_IDLE_READY, this.fireAccumulator + FIRE_ACCUM_NUM);
         }
 
-        this.entityData.set(DATA_TURRET_YAW, this.aimController.getCurrentYaw());
-        this.entityData.set(DATA_TURRET_PITCH, this.aimController.getCurrentPitch());
+        this.syncTurretAnglesFromController();
         this.entityData.set(DATA_FIRING, firingNow);
     }
 
-    private void tickClientVisuals() {
-        this.prevClientYaw = this.getTurretYaw();
-        this.prevClientPitch = this.getTurretPitch();
+    @Override
+    protected void tickClientTurret() {
+        super.tickClientTurret();
 
         int seq = this.entityData.get(DATA_FIRE_SEQ);
         if (seq != this.lastClientFireSeq) {
@@ -293,48 +240,22 @@ public class QuadMgTurretEntity extends Mob implements GeoEntity, IFactionUnit {
     }
 
     private boolean isValidTarget(LivingEntity candidate) {
-        if (candidate == this || !candidate.isAlive() || candidate.isSpectator()) {
-            return false;
-        }
-        double distSqr = this.distanceToTurretEdgeSqr(candidate);
-        if (distSqr < MIN_DETECTION_RANGE * MIN_DETECTION_RANGE || distSqr > MAX_DETECTION_RANGE * MAX_DETECTION_RANGE) {
-            return false;
-        }
-        Faction myFaction = this.getFaction();
-        Faction otherFaction = IFactionUnit.resolveFaction(candidate);
-        if (!myFaction.isHostileTo(otherFaction)) {
-            return false;
-        }
-        return this.hasLineOfSight(candidate);
+        return this.isValidTurretTarget(candidate, MIN_DETECTION_RANGE, MAX_DETECTION_RANGE, true);
     }
 
-    private double distanceToTurretEdgeSqr(LivingEntity candidate) {
-        AABB myBox = this.getBoundingBox();
-        AABB targetBox = candidate.getBoundingBox();
-        double dx = Math.max(0.0D, Math.max(myBox.minX - targetBox.maxX, targetBox.minX - myBox.maxX));
-        double dy = Math.max(0.0D, Math.max(myBox.minY - targetBox.maxY, targetBox.minY - myBox.maxY));
-        double dz = Math.max(0.0D, Math.max(myBox.minZ - targetBox.maxZ, targetBox.minZ - myBox.maxZ));
-        return dx * dx + dy * dy + dz * dz;
-    }
-
+    @Override
     public Vec3 getTurretPivotPos() {
         return new Vec3(this.getX(), this.getY() + PIVOT_Y_OFFSET, this.getZ());
     }
 
-    public float getTurretYaw() {
-        return this.entityData.get(DATA_TURRET_YAW);
+    @Override
+    protected byte getDestructionProfileId() {
+        return S2CMachineDestructionPayload.PROFILE_QUAD_MG_TURRET;
     }
 
-    public float getTurretPitch() {
-        return this.entityData.get(DATA_TURRET_PITCH);
-    }
-
-    public float getInterpolatedTurretYaw(float partialTick) {
-        return Mth.rotLerp(partialTick, this.prevClientYaw, this.getTurretYaw());
-    }
-
-    public float getInterpolatedTurretPitch(float partialTick) {
-        return Mth.lerp(partialTick, this.prevClientPitch, this.getTurretPitch());
+    @Override
+    protected float getDestructionScale() {
+        return 1.0F;
     }
 
     public boolean isFiring() {
@@ -346,112 +267,8 @@ public class QuadMgTurretEntity extends Mob implements GeoEntity, IFactionUnit {
     }
 
     @Override
-    public Faction getFaction() {
-        int id = this.entityData.get(DATA_FACTION);
-        Faction[] values = Faction.values();
-        return id >= 0 && id < values.length ? values[id] : Faction.EMERALD;
-    }
-
-    @Override
-    public void setFaction(Faction faction) {
-        this.entityData.set(DATA_FACTION, faction.id());
-        this.setTarget(null);
-    }
-
-    @Override
-    public boolean canBeCollidedWith() {
-        return this.isAlive();
-    }
-
-    @Override
-    public boolean isPushable() {
-        return false;
-    }
-
-    @Override
-    protected void doPush(Entity entity) {
-    }
-
-    @Override
-    public void push(double x, double y, double z) {
-    }
-
-    @Override
-    public void knockback(double strength, double x, double z) {
-    }
-
-    @Override
-    public void die(DamageSource damageSource) {
-        super.die(damageSource);
-        if (!this.level().isClientSide && !this.destructionTriggered && this.level() instanceof ServerLevel serverLevel) {
-            this.triggerMechanicalDestruction(serverLevel);
-        }
-    }
-
-    @Override
-    protected void tickDeath() {
-        if (!this.level().isClientSide && !this.isRemoved()) {
-            if (!this.destructionTriggered && this.level() instanceof ServerLevel serverLevel) {
-                this.triggerMechanicalDestruction(serverLevel);
-            }
-            this.remove(Entity.RemovalReason.KILLED);
-        }
-    }
-
-    private void triggerMechanicalDestruction(ServerLevel serverLevel) {
-        this.destructionTriggered = true;
-        MachineDestructionHelper.triggerCollapse(
-                serverLevel,
-                this,
-                this.getTurretYaw(),
-                this.getTurretPitch(),
-                S2CMachineDestructionPayload.PROFILE_QUAD_MG_TURRET,
-                1.0F
-        );
-    }
-
-    @Override
     public AABB getBoundingBoxForCulling() {
         return this.getBoundingBox().inflate(1.5D);
-    }
-
-    @Override
-    public boolean removeWhenFarAway(double distanceToClosestPlayer) {
-        return false;
-    }
-
-    @Override
-    protected SoundEvent getHurtSound(DamageSource damageSource) {
-        return SoundEvents.IRON_GOLEM_HURT;
-    }
-
-    @Nullable
-    @Override
-    protected SoundEvent getDeathSound() {
-        return null;
-    }
-
-    @Override
-    public void addAdditionalSaveData(CompoundTag compound) {
-        super.addAdditionalSaveData(compound);
-        compound.putInt("Faction", this.getFaction().id());
-        compound.putFloat("TurretYaw", this.aimController.getCurrentYaw());
-        compound.putFloat("TurretPitch", this.aimController.getCurrentPitch());
-    }
-
-    @Override
-    public void readAdditionalSaveData(CompoundTag compound) {
-        super.readAdditionalSaveData(compound);
-        if (compound.contains("Faction")) {
-            int id = compound.getInt("Faction");
-            Faction[] values = Faction.values();
-            this.setFaction(id >= 0 && id < values.length ? values[id] : Faction.EMERALD);
-        }
-        float yaw = compound.getFloat("TurretYaw");
-        float pitch = compound.getFloat("TurretPitch");
-        this.aimController.setAngles(yaw, pitch);
-        this.entityData.set(DATA_TURRET_YAW, yaw);
-        this.entityData.set(DATA_TURRET_PITCH, pitch);
     }
 
     @Override
@@ -462,10 +279,5 @@ public class QuadMgTurretEntity extends Mob implements GeoEntity, IFactionUnit {
             }
             return state.setAndContinue(IDLE_ANIM);
         }));
-    }
-
-    @Override
-    public AnimatableInstanceCache getAnimatableInstanceCache() {
-        return this.animCache;
     }
 }

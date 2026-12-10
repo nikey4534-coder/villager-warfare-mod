@@ -1,32 +1,24 @@
 package com.villagerwarfare.entity.turret;
 
-import com.villagerwarfare.ai.TurretAimController;
 import com.villagerwarfare.ai.TurretBarrelObstacleSolver;
 import com.villagerwarfare.combat.AoETargetingHelper;
 import com.villagerwarfare.combat.BallisticsMath;
-import com.villagerwarfare.combat.MachineDestructionHelper;
 import com.villagerwarfare.combat.UnitTag;
 import com.villagerwarfare.combat.UnitTagHelper;
 import com.villagerwarfare.entity.common.BarrelPartEntity;
 import com.villagerwarfare.entity.common.Faction;
-import com.villagerwarfare.entity.common.IFactionUnit;
 import com.villagerwarfare.entity.projectile.BaseShellEntity;
 import com.villagerwarfare.entity.projectile.ShellStats;
 import com.villagerwarfare.network.S2CMachineDestructionPayload;
 import com.villagerwarfare.registry.ModParticles;
-import java.util.Comparator;
 import java.util.List;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
-import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -40,25 +32,16 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.entity.PartEntity;
 import org.jetbrains.annotations.Nullable;
-import software.bernie.geckolib.animatable.GeoEntity;
-import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.animation.AnimatableManager;
 import software.bernie.geckolib.animation.AnimationController;
 import software.bernie.geckolib.animation.PlayState;
 import software.bernie.geckolib.animation.RawAnimation;
-import software.bernie.geckolib.util.GeckoLibUtil;
 
 /**
  * [塔] 重型炮塔：3×3×4 格重装甲固定工事，360° 独立炮塔与弹道仰角解算，
  * 射速严格 30 发/分钟（每 40 tick 一发），发射 5.0 格爆炸半径的高爆加农炮弹。
  */
-public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
-    private static final EntityDataAccessor<Integer> DATA_FACTION =
-            SynchedEntityData.defineId(CannonTurretEntity.class, EntityDataSerializers.INT);
-    private static final EntityDataAccessor<Float> DATA_TURRET_YAW =
-            SynchedEntityData.defineId(CannonTurretEntity.class, EntityDataSerializers.FLOAT);
-    private static final EntityDataAccessor<Float> DATA_TURRET_PITCH =
-            SynchedEntityData.defineId(CannonTurretEntity.class, EntityDataSerializers.FLOAT);
+public class CannonTurretEntity extends AbstractTurretEntity {
     private static final EntityDataAccessor<Integer> DATA_FIRE_SEQ =
             SynchedEntityData.defineId(CannonTurretEntity.class, EntityDataSerializers.INT);
 
@@ -85,9 +68,6 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
                     MAX_PITCH_DEG
             );
 
-    private final AnimatableInstanceCache animCache = GeckoLibUtil.createInstanceCache(this);
-    private final TurretAimController aimController = new TurretAimController(8.5F, 6.5F, MIN_PITCH_DEG, MAX_PITCH_DEG);
-
     private final BarrelPartEntity barrelNearPart;
     private final BarrelPartEntity barrelMidPart;
     private final BarrelPartEntity barrelTipPart;
@@ -97,19 +77,13 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
     private int fireCooldown = 0;
     private float patrolYaw = 0.0F;
     private float patrolDir = 1.0F;
-    private boolean destructionTriggered = false;
 
-    // Client-side interpolation & hydraulic recoil state
-    private float clientYaw = 0.0F;
-    private float prevClientYaw = 0.0F;
-    private float clientPitch = 0.0F;
-    private float prevClientPitch = 0.0F;
     private int lastClientFireSeq = 0;
     private float barrelRecoil = 0.0F;
     private float prevBarrelRecoil = 0.0F;
 
     public CannonTurretEntity(EntityType<? extends CannonTurretEntity> entityType, Level level) {
-        super(entityType, level);
+        super(entityType, level, 8.5F, 6.5F, MIN_PITCH_DEG, MAX_PITCH_DEG);
         this.xpReward = 20;
         this.barrelNearPart = new BarrelPartEntity(this, "barrel_near", 0.56F, 0.56F);
         this.barrelMidPart = new BarrelPartEntity(this, "barrel_mid", 0.54F, 0.54F);
@@ -151,48 +125,11 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
-        builder.define(DATA_FACTION, Faction.EMERALD.id());
-        builder.define(DATA_TURRET_YAW, 0.0F);
-        builder.define(DATA_TURRET_PITCH, 0.0F);
         builder.define(DATA_FIRE_SEQ, 0);
     }
 
     @Override
-    protected void registerGoals() {
-        // Stationary artillery turret uses dedicated server tick ballistics & TurretAimController
-    }
-
-    @Override
-    public void tick() {
-        super.tick();
-
-        // Keep 3x3x4 bunker base locked straight on world axes
-        this.setYRot(0.0F);
-        this.yRotO = 0.0F;
-        this.yBodyRot = 0.0F;
-        this.yBodyRotO = 0.0F;
-        this.yHeadRot = this.getTurretYaw();
-        this.yHeadRotO = this.prevClientYaw;
-
-        if (!this.level().isClientSide) {
-            this.tickServerCombat();
-            this.updateBarrelParts(this.aimController.getCurrentYaw(), this.aimController.getCurrentPitch());
-        } else {
-            this.tickClientVisuals();
-            this.updateBarrelParts(this.getTurretYaw(), this.getTurretPitch());
-        }
-    }
-
-    private void updateBarrelParts(float yawDeg, float pitchDeg) {
-        Vec3 nearPos = TurretBarrelObstacleSolver.computeBarrelPoint(this, yawDeg, pitchDeg, BARREL_GEOM, 1.15D);
-        Vec3 midPos = TurretBarrelObstacleSolver.computeBarrelPoint(this, yawDeg, pitchDeg, BARREL_GEOM, 2.00D);
-        Vec3 tipPos = TurretBarrelObstacleSolver.computeBarrelPoint(this, yawDeg, pitchDeg, BARREL_GEOM, 2.82D);
-        this.barrelNearPart.moveToBarrelCenter(nearPos.x, nearPos.y, nearPos.z);
-        this.barrelMidPart.moveToBarrelCenter(midPos.x, midPos.y, midPos.z);
-        this.barrelTipPart.moveToBarrelCenter(tipPos.x, tipPos.y, tipPos.z);
-    }
-
-    private void tickServerCombat() {
+    protected void tickServerTurret(ServerLevel serverLevel) {
         if (this.fireCooldown > 0) {
             this.fireCooldown--;
         }
@@ -238,7 +175,7 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
                     MAX_PITCH_DEG
             );
             TurretBarrelObstacleSolver.StepResult step = TurretBarrelObstacleSolver.stepToward(
-                    this.level(),
+                    serverLevel,
                     this,
                     prevYaw,
                     prevPitch,
@@ -250,7 +187,7 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
             );
             this.aimController.setAngles(step.yawDeg(), step.pitchDeg());
             TurretBarrelObstacleSolver.pushEntitiesOutOfParts(
-                    this.level(),
+                    serverLevel,
                     this,
                     this.parts,
                     Mth.wrapDegrees(step.yawDeg() - prevYaw),
@@ -262,18 +199,17 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
                     && Math.abs(solution.pitchDeg() - step.pitchDeg()) <= 5.5F
                     && this.fireCooldown <= 0
                     && this.hasLineOfSight(currentTarget)
-                    && TurretBarrelObstacleSolver.isBarrelClear(this.level(), this, step.yawDeg(), step.pitchDeg(), BARREL_GEOM)
-                    && this.level() instanceof ServerLevel serverLevel) {
+                    && TurretBarrelObstacleSolver.isBarrelClear(serverLevel, this, step.yawDeg(), step.pitchDeg(), BARREL_GEOM)) {
                 this.fireCannon(serverLevel, targetCenter);
                 this.fireCooldown = FIRE_INTERVAL_TICKS;
             }
         } else {
             float nextPatrol = Mth.wrapDegrees(this.patrolYaw + this.patrolDir * 1.4F);
-            if (!TurretBarrelObstacleSolver.canPatrolAt(this.level(), this, nextPatrol, -3.0F, BARREL_GEOM)
+            if (!TurretBarrelObstacleSolver.canPatrolAt(serverLevel, this, nextPatrol, -3.0F, BARREL_GEOM)
                     || Math.abs(Mth.wrapDegrees(nextPatrol)) > 75.0F) {
                 this.patrolDir = -this.patrolDir;
                 float reversedPatrol = Mth.wrapDegrees(this.patrolYaw + this.patrolDir * 1.4F);
-                if (TurretBarrelObstacleSolver.canPatrolAt(this.level(), this, reversedPatrol, -3.0F, BARREL_GEOM)) {
+                if (TurretBarrelObstacleSolver.canPatrolAt(serverLevel, this, reversedPatrol, -3.0F, BARREL_GEOM)) {
                     this.patrolYaw = reversedPatrol;
                 }
             } else {
@@ -281,7 +217,7 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
             }
 
             TurretBarrelObstacleSolver.StepResult step = TurretBarrelObstacleSolver.stepToward(
-                    this.level(),
+                    serverLevel,
                     this,
                     prevYaw,
                     prevPitch,
@@ -293,7 +229,7 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
             );
             this.aimController.setAngles(step.yawDeg(), step.pitchDeg());
             TurretBarrelObstacleSolver.pushEntitiesOutOfParts(
-                    this.level(),
+                    serverLevel,
                     this,
                     this.parts,
                     Mth.wrapDegrees(step.yawDeg() - prevYaw),
@@ -301,15 +237,13 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
             );
         }
 
-        this.entityData.set(DATA_TURRET_YAW, this.aimController.getCurrentYaw());
-        this.entityData.set(DATA_TURRET_PITCH, this.aimController.getCurrentPitch());
+        this.syncTurretAnglesFromController();
+        this.updateBarrelParts(this.aimController.getCurrentYaw(), this.aimController.getCurrentPitch());
     }
 
-    private void tickClientVisuals() {
-        this.prevClientYaw = this.clientYaw;
-        this.prevClientPitch = this.clientPitch;
-        this.clientYaw = this.getTurretYaw();
-        this.clientPitch = this.getTurretPitch();
+    @Override
+    protected void tickClientTurret() {
+        super.tickClientTurret();
 
         this.prevBarrelRecoil = this.barrelRecoil;
         int seq = this.entityData.get(DATA_FIRE_SEQ);
@@ -319,6 +253,17 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
         } else {
             this.barrelRecoil = Math.max(0.0F, this.barrelRecoil - 0.085F);
         }
+
+        this.updateBarrelParts(this.getTurretYaw(), this.getTurretPitch());
+    }
+
+    private void updateBarrelParts(float yawDeg, float pitchDeg) {
+        Vec3 nearPos = TurretBarrelObstacleSolver.computeBarrelPoint(this, yawDeg, pitchDeg, BARREL_GEOM, 1.15D);
+        Vec3 midPos = TurretBarrelObstacleSolver.computeBarrelPoint(this, yawDeg, pitchDeg, BARREL_GEOM, 2.00D);
+        Vec3 tipPos = TurretBarrelObstacleSolver.computeBarrelPoint(this, yawDeg, pitchDeg, BARREL_GEOM, 2.82D);
+        this.barrelNearPart.moveToBarrelCenter(nearPos.x, nearPos.y, nearPos.z);
+        this.barrelMidPart.moveToBarrelCenter(midPos.x, midPos.y, midPos.z);
+        this.barrelTipPart.moveToBarrelCenter(tipPos.x, tipPos.y, tipPos.z);
     }
 
     private void fireCannon(ServerLevel serverLevel, Vec3 targetCenter) {
@@ -326,7 +271,6 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
         Vec3 aimDir = this.aimController.getAimDirection();
         Vec3 visualMuzzlePos = trunnion.add(aimDir.scale(BARREL_FROM_TRUNNION));
 
-        // Clamp shell spawn distance if an enemy or solid wall is right in front of the muzzle
         double distToTarget = trunnion.distanceTo(targetCenter);
         double spawnDist = Math.min(BARREL_FROM_TRUNNION, Math.max(1.25D, distToTarget - 0.35D));
         Vec3 shellSpawnPos = trunnion.add(aimDir.scale(spawnDist));
@@ -350,62 +294,17 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
         );
         serverLevel.addFreshEntity(shell);
 
-        // Muzzle blast flash & billowing cannon smoke at the slotted brake
-        serverLevel.sendParticles(
-                ModParticles.MUZZLE_FLASH.get(),
-                visualMuzzlePos.x,
-                visualMuzzlePos.y,
-                visualMuzzlePos.z,
-                3,
-                0.15D,
-                0.15D,
-                0.15D,
-                0.04D
-        );
-        serverLevel.sendParticles(
-                ModParticles.VOXEL_SMOKE.get(),
-                visualMuzzlePos.x,
-                visualMuzzlePos.y,
-                visualMuzzlePos.z,
-                12,
-                0.28D,
-                0.22D,
-                0.28D,
-                0.06D
-        );
-        serverLevel.sendParticles(
-                ModParticles.VOXEL_DEBRIS.get(),
-                visualMuzzlePos.x,
-                visualMuzzlePos.y,
-                visualMuzzlePos.z,
-                5,
-                0.16D,
-                0.16D,
-                0.16D,
-                0.14D
-        );
+        serverLevel.sendParticles(ModParticles.MUZZLE_FLASH.get(),
+                visualMuzzlePos.x, visualMuzzlePos.y, visualMuzzlePos.z, 3, 0.15D, 0.15D, 0.15D, 0.04D);
+        serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(),
+                visualMuzzlePos.x, visualMuzzlePos.y, visualMuzzlePos.z, 12, 0.28D, 0.22D, 0.28D, 0.06D);
+        serverLevel.sendParticles(ModParticles.VOXEL_DEBRIS.get(),
+                visualMuzzlePos.x, visualMuzzlePos.y, visualMuzzlePos.z, 5, 0.16D, 0.16D, 0.16D, 0.14D);
 
-        // Heavy layered artillery cannon boom
-        serverLevel.playSound(
-                null,
-                visualMuzzlePos.x,
-                visualMuzzlePos.y,
-                visualMuzzlePos.z,
-                SoundEvents.GENERIC_EXPLODE.value(),
-                SoundSource.HOSTILE,
-                2.2F,
-                0.72F + this.random.nextFloat() * 0.12F
-        );
-        serverLevel.playSound(
-                null,
-                visualMuzzlePos.x,
-                visualMuzzlePos.y,
-                visualMuzzlePos.z,
-                SoundEvents.FIREWORK_ROCKET_LARGE_BLAST,
-                SoundSource.HOSTILE,
-                1.6F,
-                0.55F + this.random.nextFloat() * 0.1F
-        );
+        serverLevel.playSound(null, visualMuzzlePos.x, visualMuzzlePos.y, visualMuzzlePos.z,
+                SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 2.2F, 0.72F + this.random.nextFloat() * 0.12F);
+        serverLevel.playSound(null, visualMuzzlePos.x, visualMuzzlePos.y, visualMuzzlePos.z,
+                SoundEvents.FIREWORK_ROCKET_LARGE_BLAST, SoundSource.HOSTILE, 1.6F, 0.55F + this.random.nextFloat() * 0.1F);
 
         this.entityData.set(DATA_FIRE_SEQ, this.entityData.get(DATA_FIRE_SEQ) + 1);
         this.triggerAnim("action_controller", "fire");
@@ -439,9 +338,7 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
                 continue;
             }
             int denseClusterCount = AoETargetingHelper.countHostileUnitsInRadius(
-                    c,
-                    allHostileGround,
-                    AoETargetingHelper.NON_HEAVY_CLUSTER_RADIUS_SQR
+                    c, allHostileGround, AoETargetingHelper.NON_HEAVY_CLUSTER_RADIUS_SQR
             );
             if (!AoETargetingHelper.isQualifiedAoETarget(c, denseClusterCount)) {
                 continue;
@@ -449,11 +346,7 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
             double dist = Math.sqrt(distSqr);
             int splashNeighbors = Math.max(
                     0,
-                    AoETargetingHelper.countHostileUnitsInRadius(
-                            c,
-                            allHostileGround,
-                            SPLASH_SCORING_RADIUS * SPLASH_SCORING_RADIUS
-                    ) - 1
+                    AoETargetingHelper.countHostileUnitsInRadius(c, allHostileGround, SPLASH_SCORING_RADIUS * SPLASH_SCORING_RADIUS) - 1
             );
             int denseNeighbors = Math.max(0, denseClusterCount - 1);
             double score = 60.0D - dist * 0.9D + splashNeighbors * 18.0D + denseNeighbors * 8.0D;
@@ -476,122 +369,33 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
     }
 
     private boolean isQualifiedCombatTarget(LivingEntity candidate) {
-        return this.isValidTarget(candidate)
+        return this.isValidTurretTarget(candidate, MIN_DETECTION_RANGE, MAX_DETECTION_RANGE, false)
                 && AoETargetingHelper.isQualifiedAoETarget(this.level(), this, this.getFaction(), candidate, true);
     }
 
-    private boolean isValidTarget(LivingEntity candidate) {
-        if (candidate == this || !candidate.isAlive() || candidate.isSpectator() || UnitTagHelper.isAir(candidate)) {
-            return false;
-        }
-        double distSqr = this.distanceToTurretEdgeSqr(candidate);
-        if (distSqr < MIN_DETECTION_RANGE * MIN_DETECTION_RANGE || distSqr > MAX_DETECTION_RANGE * MAX_DETECTION_RANGE) {
-            return false;
-        }
-        Faction myFaction = this.getFaction();
-        Faction otherFaction = IFactionUnit.resolveFaction(candidate);
-        if (!myFaction.isHostileTo(otherFaction)) {
-            return false;
-        }
-        return this.hasLineOfSight(candidate);
-    }
-
-    private double distanceToTurretEdgeSqr(LivingEntity candidate) {
-        AABB myBox = this.getBoundingBox();
-        AABB targetBox = candidate.getBoundingBox();
-        double dx = Math.max(0.0D, Math.max(myBox.minX - targetBox.maxX, targetBox.minX - myBox.maxX));
-        double dy = Math.max(0.0D, Math.max(myBox.minY - targetBox.maxY, targetBox.minY - myBox.maxY));
-        double dz = Math.max(0.0D, Math.max(myBox.minZ - targetBox.maxZ, targetBox.minZ - myBox.maxZ));
-        return dx * dx + dy * dy + dz * dz;
-    }
-
+    @Override
     public Vec3 getTurretPivotPos() {
         return TurretBarrelObstacleSolver.computeTrunnionPos(this, this.getTurretYaw(), BARREL_GEOM);
     }
 
-    public float getTurretYaw() {
-        return this.entityData.get(DATA_TURRET_YAW);
+    @Override
+    protected byte getDestructionProfileId() {
+        return S2CMachineDestructionPayload.PROFILE_CANNON_TURRET;
     }
 
-    public float getTurretPitch() {
-        return this.entityData.get(DATA_TURRET_PITCH);
+    @Override
+    protected float getDestructionScale() {
+        return 1.6F;
     }
 
-    public float getInterpolatedTurretYaw(float partialTick) {
-        return Mth.rotLerp(partialTick, this.prevClientYaw, this.clientYaw);
-    }
-
-    public float getInterpolatedTurretPitch(float partialTick) {
-        return Mth.lerp(partialTick, this.prevClientPitch, this.clientPitch);
+    @Override
+    protected void onTurretAnglesLoaded(float yaw, float pitch) {
+        this.patrolYaw = yaw;
+        this.updateBarrelParts(yaw, pitch);
     }
 
     public float getInterpolatedRecoil(float partialTick) {
         return Mth.lerp(partialTick, this.prevBarrelRecoil, this.barrelRecoil);
-    }
-
-    @Override
-    public Faction getFaction() {
-        int id = this.entityData.get(DATA_FACTION);
-        Faction[] values = Faction.values();
-        return id >= 0 && id < values.length ? values[id] : Faction.EMERALD;
-    }
-
-    @Override
-    public void setFaction(Faction faction) {
-        this.entityData.set(DATA_FACTION, faction.id());
-        this.setTarget(null);
-    }
-
-    @Override
-    public boolean canBeCollidedWith() {
-        return this.isAlive();
-    }
-
-    @Override
-    public boolean isPushable() {
-        return false;
-    }
-
-    @Override
-    protected void doPush(Entity entity) {
-    }
-
-    @Override
-    public void push(double x, double y, double z) {
-    }
-
-    @Override
-    public void knockback(double strength, double x, double z) {
-    }
-
-    @Override
-    public void die(DamageSource damageSource) {
-        super.die(damageSource);
-        if (!this.level().isClientSide && !this.destructionTriggered && this.level() instanceof ServerLevel serverLevel) {
-            this.triggerMechanicalDestruction(serverLevel);
-        }
-    }
-
-    @Override
-    protected void tickDeath() {
-        if (!this.level().isClientSide && !this.isRemoved()) {
-            if (!this.destructionTriggered && this.level() instanceof ServerLevel serverLevel) {
-                this.triggerMechanicalDestruction(serverLevel);
-            }
-            this.remove(Entity.RemovalReason.KILLED);
-        }
-    }
-
-    private void triggerMechanicalDestruction(ServerLevel serverLevel) {
-        this.destructionTriggered = true;
-        MachineDestructionHelper.triggerCollapse(
-                serverLevel,
-                this,
-                this.getTurretYaw(),
-                this.getTurretPitch(),
-                S2CMachineDestructionPayload.PROFILE_CANNON_TURRET,
-                1.6F
-        );
     }
 
     @Override
@@ -600,55 +404,9 @@ public class CannonTurretEntity extends Mob implements GeoEntity, IFactionUnit {
     }
 
     @Override
-    public boolean removeWhenFarAway(double distanceToClosestPlayer) {
-        return false;
-    }
-
-    @Override
-    protected SoundEvent getHurtSound(DamageSource damageSource) {
-        return SoundEvents.IRON_GOLEM_HURT;
-    }
-
-    @Nullable
-    @Override
-    protected SoundEvent getDeathSound() {
-        return null;
-    }
-
-    @Override
-    public void addAdditionalSaveData(CompoundTag compound) {
-        super.addAdditionalSaveData(compound);
-        compound.putInt("Faction", this.getFaction().id());
-        compound.putFloat("TurretYaw", this.aimController.getCurrentYaw());
-        compound.putFloat("TurretPitch", this.aimController.getCurrentPitch());
-    }
-
-    @Override
-    public void readAdditionalSaveData(CompoundTag compound) {
-        super.readAdditionalSaveData(compound);
-        if (compound.contains("Faction")) {
-            int id = compound.getInt("Faction");
-            Faction[] values = Faction.values();
-            this.setFaction(id >= 0 && id < values.length ? values[id] : Faction.EMERALD);
-        }
-        float yaw = compound.getFloat("TurretYaw");
-        float pitch = compound.getFloat("TurretPitch");
-        this.aimController.setAngles(yaw, pitch);
-        this.patrolYaw = yaw;
-        this.entityData.set(DATA_TURRET_YAW, yaw);
-        this.entityData.set(DATA_TURRET_PITCH, pitch);
-        this.updateBarrelParts(yaw, pitch);
-    }
-
-    @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
         controllers.add(new AnimationController<>(this, "ambient_controller", 2, state -> state.setAndContinue(IDLE_ANIM)));
         controllers.add(new AnimationController<>(this, "action_controller", 1, state -> PlayState.STOP)
                 .triggerableAnim("fire", FIRE_ANIM));
-    }
-
-    @Override
-    public AnimatableInstanceCache getAnimatableInstanceCache() {
-        return this.animCache;
     }
 }

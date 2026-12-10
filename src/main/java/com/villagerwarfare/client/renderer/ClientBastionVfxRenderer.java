@@ -4,8 +4,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import com.villagerwarfare.entity.mech.BastionMechEntity;
-import com.villagerwarfare.item.mech.MechWeaponKind;
+import com.villagerwarfare.combat.IRailgunBeamEmitter;
 import com.villagerwarfare.network.S2CArtilleryBeaconPayload;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -28,6 +27,9 @@ import org.joml.Matrix4f;
  * Uses COLOR_WRITE (depth write OFF) in AFTER_BLOCK_ENTITIES so entities inside remain 100% visible.
  */
 public final class ClientBastionVfxRenderer {
+    private record ActiveRailgun(Entity entity, IRailgunBeamEmitter emitter) {
+    }
+
     private static final List<ActiveBeacon> ACTIVE_BEACONS = new ArrayList<>();
 
     private static final class ActiveBeacon {
@@ -91,16 +93,13 @@ public final class ClientBastionVfxRenderer {
             return;
         }
         float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        List<BastionMechEntity> chargingRailguns = null;
+        List<ActiveRailgun> chargingRailguns = null;
         for (Entity e : level.entitiesForRendering()) {
-            if (e instanceof BastionMechEntity mech
-                    && !mech.isInGuiPreview()
-                    && mech.getBackWeapon() == MechWeaponKind.BACK_RAILGUN
-                    && mech.getBackChargeTicksClient() > 0) {
+            if (e instanceof IRailgunBeamEmitter emitter && emitter.isEmittingRailgunAimBeam()) {
                 if (chargingRailguns == null) {
                     chargingRailguns = new ArrayList<>(2);
                 }
-                chargingRailguns.add(mech);
+                chargingRailguns.add(new ActiveRailgun(e, emitter));
             }
         }
         if (chargingRailguns == null && ACTIVE_BEACONS.isEmpty()) {
@@ -117,8 +116,8 @@ public final class ClientBastionVfxRenderer {
 
         VertexConsumer consumer = bufferSource.getBuffer(BastionVfxRenderTypes.HOLO_BEAM);
         if (chargingRailguns != null) {
-            for (BastionMechEntity mech : chargingRailguns) {
-                renderRailgunAimBeam(mech, partialTick, mat, consumer);
+            for (ActiveRailgun railgun : chargingRailguns) {
+                renderRailgunAimBeam(railgun.entity(), railgun.emitter(), partialTick, mat, consumer);
             }
         }
         for (ActiveBeacon beacon : ACTIVE_BEACONS) {
@@ -130,23 +129,24 @@ public final class ClientBastionVfxRenderer {
     }
 
     private static void renderRailgunAimBeam(
-            BastionMechEntity mech,
+            Entity entity,
+            IRailgunBeamEmitter emitter,
             float partialTick,
             Matrix4f mat,
             VertexConsumer consumer
     ) {
-        int charge = mech.getBackChargeTicksClient();
-        int maxCharge = mech.getBackRailgunChargeMaxTicks();
-        boolean lockedPhase = charge >= mech.getBackRailgunLockStartTick();
+        int charge = emitter.getRailgunChargeTicksClient();
+        int maxCharge = emitter.getRailgunChargeMaxTicks();
+        boolean lockedPhase = charge >= emitter.getRailgunLockStartTick();
         float progress = Mth.clamp(charge / (float) maxCharge, 0.0F, 1.0F);
-        float beamLen = Math.max(4.0F, mech.getBackLaserLengthClient());
+        float beamLen = Math.max(4.0F, emitter.getRailgunLaserLengthClient());
 
-        Vec3 pivot = mech.getBackWeaponPivotPos(partialTick);
-        Vec3 dir = mech.getInterpolatedBackAimDirection(partialTick);
-        Vec3 muzzle = pivot.add(dir.scale(BastionMechEntity.getBackBarrelLen(MechWeaponKind.BACK_RAILGUN)));
+        Vec3 pivot = emitter.getRailgunPivotPos(partialTick);
+        Vec3 dir = emitter.getInterpolatedRailgunAimDirection(partialTick);
+        Vec3 muzzle = pivot.add(dir.scale(emitter.getRailgunBarrelLength()));
         Vec3 end = pivot.add(dir.scale(beamLen));
 
-        float pulse = 0.85F + 0.15F * Mth.sin((mech.tickCount + partialTick) * (lockedPhase ? 1.4F : 0.65F));
+        float pulse = 0.85F + 0.15F * Mth.sin((entity.tickCount + partialTick) * (lockedPhase ? 1.4F : 0.65F));
         float outerHalfW = (0.045F + 0.065F * progress) * pulse;
         float coreHalfW = outerHalfW * 0.42F;
 

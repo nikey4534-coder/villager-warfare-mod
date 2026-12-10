@@ -3,20 +3,14 @@ package com.villagerwarfare.entity.infantry;
 import com.villagerwarfare.ai.FactionNearestTargetGoal;
 import com.villagerwarfare.combat.CombatFacingGuard;
 import com.villagerwarfare.combat.RaycastHelper;
-import com.villagerwarfare.entity.common.Faction;
-import com.villagerwarfare.entity.common.IFactionUnit;
 import com.villagerwarfare.entity.projectile.ShellStats;
 import java.util.EnumSet;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.util.Mth;
-import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
@@ -30,20 +24,15 @@ import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
-import software.bernie.geckolib.animatable.GeoEntity;
-import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.animation.AnimatableManager;
 import software.bernie.geckolib.animation.AnimationController;
 import software.bernie.geckolib.animation.PlayState;
 import software.bernie.geckolib.animation.RawAnimation;
-import software.bernie.geckolib.util.GeckoLibUtil;
 
 /**
  * [枪] 霰弹兵：战术头盔、胸挂弹带、泵动霰弹枪；近中距离 7 弹丸散射与泵动上膛动作。
  */
-public class ShotgunVillagerEntity extends PathfinderMob implements GeoEntity, IFactionUnit {
-    private static final EntityDataAccessor<Integer> DATA_FACTION =
-            SynchedEntityData.defineId(ShotgunVillagerEntity.class, EntityDataSerializers.INT);
+public class ShotgunVillagerEntity extends AbstractInfantryEntity {
     private static final EntityDataAccessor<Boolean> DATA_AIMING =
             SynchedEntityData.defineId(ShotgunVillagerEntity.class, EntityDataSerializers.BOOLEAN);
 
@@ -55,7 +44,6 @@ public class ShotgunVillagerEntity extends PathfinderMob implements GeoEntity, I
     private static final int PELLET_COUNT = 7;
     private static final int FIRE_COOLDOWN_TICKS = 26;
 
-    private final AnimatableInstanceCache animCache = GeckoLibUtil.createInstanceCache(this);
     private int pumpSoundDelay = -1;
 
     public ShotgunVillagerEntity(EntityType<? extends ShotgunVillagerEntity> entityType, Level level) {
@@ -74,7 +62,6 @@ public class ShotgunVillagerEntity extends PathfinderMob implements GeoEntity, I
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
-        builder.define(DATA_FACTION, Faction.EMERALD.id());
         builder.define(DATA_AIMING, false);
     }
 
@@ -167,55 +154,6 @@ public class ShotgunVillagerEntity extends PathfinderMob implements GeoEntity, I
     }
 
     @Override
-    public Faction getFaction() {
-        int id = this.entityData.get(DATA_FACTION);
-        Faction[] values = Faction.values();
-        return id >= 0 && id < values.length ? values[id] : Faction.EMERALD;
-    }
-
-    @Override
-    public void setFaction(Faction faction) {
-        this.entityData.set(DATA_FACTION, faction.id());
-        this.setTarget(null);
-    }
-
-    @Override
-    public boolean removeWhenFarAway(double distanceToClosestPlayer) {
-        return false;
-    }
-
-    @Override
-    protected SoundEvent getAmbientSound() {
-        return SoundEvents.VILLAGER_AMBIENT;
-    }
-
-    @Override
-    protected SoundEvent getHurtSound(DamageSource damageSource) {
-        return SoundEvents.VILLAGER_HURT;
-    }
-
-    @Override
-    protected SoundEvent getDeathSound() {
-        return SoundEvents.VILLAGER_DEATH;
-    }
-
-    @Override
-    public void addAdditionalSaveData(CompoundTag compound) {
-        super.addAdditionalSaveData(compound);
-        compound.putInt("Faction", this.getFaction().id());
-    }
-
-    @Override
-    public void readAdditionalSaveData(CompoundTag compound) {
-        super.readAdditionalSaveData(compound);
-        if (compound.contains("Faction")) {
-            int id = compound.getInt("Faction");
-            Faction[] values = Faction.values();
-            this.setFaction(id >= 0 && id < values.length ? values[id] : Faction.EMERALD);
-        }
-    }
-
-    @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
         controllers.add(new AnimationController<>(this, "locomotion_controller", 3, state -> {
             if (state.isMoving()) {
@@ -229,11 +167,6 @@ public class ShotgunVillagerEntity extends PathfinderMob implements GeoEntity, I
 
         controllers.add(new AnimationController<>(this, "action_controller", 1, state -> PlayState.STOP)
                 .triggerableAnim("fire_pump", FIRE_PUMP_ANIM));
-    }
-
-    @Override
-    public AnimatableInstanceCache getAnimatableInstanceCache() {
-        return this.animCache;
     }
 
     private static class ShotgunCombatGoal extends Goal {

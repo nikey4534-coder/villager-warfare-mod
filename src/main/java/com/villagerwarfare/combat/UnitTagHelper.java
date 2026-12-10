@@ -1,7 +1,6 @@
 package com.villagerwarfare.combat;
 
 import com.villagerwarfare.entity.common.IFactionUnit;
-import com.villagerwarfare.entity.infantry.ShieldVillagerEntity;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.world.entity.Entity;
@@ -11,7 +10,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Runtime query utilities for {@link UnitTag}, unwrapping multipart {@code PartEntity} children,
- * tracking live riot-shield loss on {@link ShieldVillagerEntity}, and keeping {@link Player}
+ * tracking live riot-shield loss via {@link IDynamicShieldBearer}, and keeping {@link Player}
  * restricted strictly to biological/infantry/ground identity.
  */
 public final class UnitTagHelper {
@@ -26,8 +25,8 @@ public final class UnitTagHelper {
             return tag == UnitTag.BIOLOGICAL || tag == UnitTag.INFANTRY || tag == UnitTag.GROUND;
         }
 
-        if (tag == UnitTag.SHIELDED && root instanceof ShieldVillagerEntity shieldVillager) {
-            return shieldVillager.shouldRenderShieldBone();
+        if (tag == UnitTag.SHIELDED && root instanceof IDynamicShieldBearer shieldBearer) {
+            return shieldBearer.hasActivePhysicalShield();
         }
 
         return root.getType().is(tag.tagKey());

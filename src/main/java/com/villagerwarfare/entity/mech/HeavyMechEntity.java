@@ -5,14 +5,10 @@ import com.villagerwarfare.combat.AoETargetingHelper;
 import com.villagerwarfare.combat.BallisticsMath;
 import com.villagerwarfare.combat.ChainfistBehavior;
 import com.villagerwarfare.combat.CombatFacingGuard;
-import com.villagerwarfare.combat.ControlTenacityHelper;
-import com.villagerwarfare.combat.IChainfistWielder;
 import com.villagerwarfare.combat.MachineDestructionHelper;
-import com.villagerwarfare.combat.MechMeleePolicy;
 import com.villagerwarfare.combat.RaycastHelper;
 import com.villagerwarfare.combat.UnitTag;
 import com.villagerwarfare.combat.UnitTagHelper;
-import com.villagerwarfare.config.ModServerConfig;
 import com.villagerwarfare.entity.common.Faction;
 import com.villagerwarfare.entity.common.IFactionUnit;
 import com.villagerwarfare.entity.projectile.BaseShellEntity;
@@ -22,18 +18,13 @@ import com.villagerwarfare.item.mech.MechChassisSpec;
 import com.villagerwarfare.item.mech.MechSlotType;
 import com.villagerwarfare.item.mech.MechWeaponKind;
 import com.villagerwarfare.network.S2CMachineDestructionPayload;
-import com.villagerwarfare.registry.ModDamageTypes;
 import com.villagerwarfare.registry.ModParticles;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.function.BooleanSupplier;
-import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -41,11 +32,9 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
-import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -57,14 +46,10 @@ import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jetbrains.annotations.Nullable;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.animation.AnimatableManager;
@@ -77,9 +62,7 @@ import software.bernie.geckolib.util.GeckoLibUtil;
  * Heavy Iron Golem Mech ([重] 重装铁傀儡):
  * Modular 3-hardpoint combat platform (Right Arm, Left Arm, Left Shoulder).
  * Spawns as a bare melee chassis; weapons are installed/swapped in-world via E-key modification UI.
- * Supports independent dual-arm multi-target fire control, specialization shoulder ordnance,
- * conditional 120° frontal melee slam (disabled when both arms mount ranged weapons), and
- * probabilistic weapon salvage drops upon mechanical destruction.
+ * Delegates shared dual-arm ranged/thermal/melee/stride/death systems to {@link AbstractModularMechEntity}.
  */
 public class HeavyMechEntity extends AbstractModularMechEntity {
     public static final int SLOT_RIGHT_ARM = 0;
@@ -87,19 +70,17 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
     public static final int SLOT_LEFT_SHOULDER = 2;
     public static final int WEAPON_SLOT_COUNT = 3;
 
-    public static final byte MISSILE_PHASE_COOLDOWN = 0;
-    public static final byte MISSILE_PHASE_OPENING = 1;
-    public static final byte MISSILE_PHASE_ELEVATING = 2;
-    public static final byte MISSILE_PHASE_FIRING = 3;
-    public static final byte MISSILE_PHASE_STOWING = 4;
+    public static final byte MISSILE_PHASE_COOLDOWN = MechShoulderRuntime.MISSILE_PHASE_COOLDOWN;
+    public static final byte MISSILE_PHASE_OPENING = MechShoulderRuntime.MISSILE_PHASE_OPENING;
+    public static final byte MISSILE_PHASE_ELEVATING = MechShoulderRuntime.MISSILE_PHASE_ELEVATING;
+    public static final byte MISSILE_PHASE_FIRING = MechShoulderRuntime.MISSILE_PHASE_FIRING;
+    public static final byte MISSILE_PHASE_STOWING = MechShoulderRuntime.MISSILE_PHASE_STOWING;
 
     public static final byte CHAIN_STATE_IDLE = ChainfistBehavior.STATE_IDLE;
     public static final byte CHAIN_STATE_WINDUP = ChainfistBehavior.STATE_WINDUP;
     public static final byte CHAIN_STATE_CLEAVING = ChainfistBehavior.STATE_CLEAVING;
     public static final byte CHAIN_STATE_SAWING = ChainfistBehavior.STATE_SAWING;
     public static final byte CHAIN_STATE_FOLLOWTHROUGH = ChainfistBehavior.STATE_FOLLOWTHROUGH;
-
-    private static final float MAX_POD_ELEV_RAD = 38.0F * Mth.DEG_TO_RAD;
 
     private static final EntityDataAccessor<Byte> DATA_RIGHT_ARM_WEAPON =
             SynchedEntityData.defineId(HeavyMechEntity.class, EntityDataSerializers.BYTE);
@@ -167,26 +148,11 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
     private static final RawAnimation MELEE_SLAM_LEFT_ANIM = RawAnimation.begin().thenPlay("animation.heavy_mech.melee_slam_left");
     private static final RawAnimation MELEE_SLAM_RIGHT_ANIM = RawAnimation.begin().thenPlay("animation.heavy_mech.melee_slam_right");
 
-    // 5/6 rounds/tick = 16.667 rounds/sec = exact 1000 RPM
-    private static final int GATLING_ACCUM_NUM = 5;
-    private static final int GATLING_ACCUM_DENOM = 6;
-    private static final int GATLING_SPINUP_TICKS = 9;
-    private static final float GATLING_HEAT_PER_ROUND = 1.35F;
-    private static final float GATLING_COOL_NORMAL_PER_TICK = 1.10F;
-    private static final float GATLING_COOL_OVERHEAT_PER_TICK = 1.25F;
-
-    private static final int SHOTGUN_COOLDOWN_TICKS = 24;
-    private static final int SHOTGUN_PELLET_COUNT = 9;
-    private static final int BURST_SHOT_COUNT = 3;
-    private static final int BURST_SHOT_INTERVAL_TICKS = 2;
-    private static final int BURST_CYCLE_COOLDOWN_TICKS = 16;
-
-    private static final int MISSILE_OPEN_TICKS = 14;
-    private static final int MISSILE_ELEVATE_TICKS = 12;
-    private static final int MISSILE_STOW_TICKS = 16;
-    private static final int MISSILE_SALVO_SIZE = 6;
+    private static final int MISSILE_OPEN_TICKS = MechShoulderRuntime.MISSILE_OPEN_TICKS;
+    private static final int MISSILE_ELEVATE_TICKS = MechShoulderRuntime.MISSILE_ELEVATE_TICKS;
+    private static final int MISSILE_SALVO_SIZE = MechShoulderRuntime.MISSILE_SALVO_SIZE;
     private static final int MISSILE_INTERVAL_TICKS = 4;
-    private static final int MISSILE_COOLDOWN_TICKS = 140;
+    private static final int MISSILE_COOLDOWN_TICKS = MechShoulderRuntime.MISSILE_COOLDOWN_TICKS;
     private static final double MISSILE_MIN_LIGHT_RANGE = 12.0D;
     private static final double MISSILE_MIN_HEAVY_RANGE = 9.0D;
     private static final double MISSILE_MAX_RANGE = 54.0D;
@@ -209,88 +175,35 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
     private static final float AM_MIN_PITCH_DEG = -40.0F;
     private static final float AM_MAX_PITCH_DEG = 35.0F;
 
-    private static final int MELEE_COOLDOWN_TICKS = 30;
     private static final int MELEE_TARGET_REFRESH_TICKS = 10;
-    private static final double MELEE_AOE_RANGE = 4.4D;
-    private static final double MELEE_CONE_COS_HALF = 0.5D; // cos(60°) -> full 120° frontal fan
-    private static final float SEISMIC_HAMMER_DAMAGE = 32.0F;
-    private static final int SEISMIC_HAMMER_COOLDOWN_TICKS = 48;
-    private static final double SEISMIC_HAMMER_RANGE = 4.2D;
-    private static final double SEISMIC_SHOCKWAVE_RADIUS = 4.0D;
-    private static final float PILE_BUNKER_DAMAGE = 46.0F;
-    private static final int PILE_BUNKER_COOLDOWN_TICKS = 76;
-    private static final double PILE_BUNKER_RANGE = 3.8D;
-    private static final int HEAVY_MELEE_STAGGER_TICKS = 12;
     private static final double HYBRID_MELEE_COMMIT_RANGE = 14.0D;
+
+    private static final MechMeleeStats MELEE_STATS = new MechMeleeStats(
+            12.0F, 30, 4.4D, 1.2D, 0.85D, 0.80F,
+            32.0F, 4.2D, 4.0D,
+            46.0F, 3.8D
+    );
 
     private final AnimatableInstanceCache animCache = GeckoLibUtil.createInstanceCache(this);
 
-    private final ArmRuntime rightArm = new ArmRuntime(
-            1,
-            -25.0F,
-            48.0F,
-            DATA_RIGHT_ARM_WEAPON,
-            DATA_RIGHT_ACTIVE,
-            DATA_RIGHT_FIRING,
-            DATA_RIGHT_REL_YAW,
-            DATA_RIGHT_PITCH,
-            DATA_RIGHT_HEAT,
-            DATA_RIGHT_OVERHEATED,
-            DATA_RIGHT_FIRE_SEQ,
-            DATA_RIGHT_CHAIN_STATE,
-            DATA_RIGHT_CHAIN_RAMP,
-            DATA_RIGHT_SAW_TARGET_ID,
-            () -> this.entityData,
-            () -> this.getRightArmWeapon() == MechWeaponKind.ARM_CHAINFIST
+    private final MechArmRuntime rightArm = new MechArmRuntime(
+            1, -25.0F, 48.0F,
+            DATA_RIGHT_ARM_WEAPON, DATA_RIGHT_ACTIVE, DATA_RIGHT_FIRING, DATA_RIGHT_REL_YAW, DATA_RIGHT_PITCH,
+            DATA_RIGHT_HEAT, DATA_RIGHT_OVERHEATED, DATA_RIGHT_FIRE_SEQ, DATA_RIGHT_CHAIN_STATE, DATA_RIGHT_CHAIN_RAMP,
+            DATA_RIGHT_SAW_TARGET_ID, () -> this.entityData, () -> this.getRightArmWeapon() == MechWeaponKind.ARM_CHAINFIST
     );
 
-    private final ArmRuntime leftArm = new ArmRuntime(
-            -1,
-            -48.0F,
-            25.0F,
-            DATA_LEFT_ARM_WEAPON,
-            DATA_LEFT_ACTIVE,
-            DATA_LEFT_FIRING,
-            DATA_LEFT_REL_YAW,
-            DATA_LEFT_PITCH,
-            DATA_LEFT_HEAT,
-            DATA_LEFT_OVERHEATED,
-            DATA_LEFT_FIRE_SEQ,
-            DATA_LEFT_CHAIN_STATE,
-            DATA_LEFT_CHAIN_RAMP,
-            DATA_LEFT_SAW_TARGET_ID,
-            () -> this.entityData,
-            () -> this.getLeftArmWeapon() == MechWeaponKind.ARM_CHAINFIST
+    private final MechArmRuntime leftArm = new MechArmRuntime(
+            -1, -48.0F, 25.0F,
+            DATA_LEFT_ARM_WEAPON, DATA_LEFT_ACTIVE, DATA_LEFT_FIRING, DATA_LEFT_REL_YAW, DATA_LEFT_PITCH,
+            DATA_LEFT_HEAT, DATA_LEFT_OVERHEATED, DATA_LEFT_FIRE_SEQ, DATA_LEFT_CHAIN_STATE, DATA_LEFT_CHAIN_RAMP,
+            DATA_LEFT_SAW_TARGET_ID, () -> this.entityData, () -> this.getLeftArmWeapon() == MechWeaponKind.ARM_CHAINFIST
     );
 
-    private boolean destructionTriggered = false;
-    private boolean combatBodyLockActive = false;
-    private float lockedCombatBodyYaw = 0.0F;
-
-    private int serverMeleeAnimTicks = 0;
-    private int missileCooldown = 40;
-    private int pendingMissileCooldown = MISSILE_COOLDOWN_TICKS;
-    private int missileStowTimer = 0;
-    private boolean closedDoorSoundPlayed = false;
-
-    private float prevLidOpenProgress = 0.0F;
-    private float lidOpenProgress = 0.0F;
-    private float prevPodElevationRad = 0.0F;
-    private float podElevationRad = 0.0F;
-    private float prevShoulderRelYaw = 0.0F;
-    private float clientShoulderRelYaw = 0.0F;
-    private float prevShoulderPitch = 0.0F;
-    private float clientShoulderPitch = 0.0F;
-    private float prevShoulderRecoil = 0.0F;
-    private float shoulderRecoil = 0.0F;
-    private int lastShoulderFireSeq = 0;
-
-    private float prevStridePhase = 0.0F;
-    private float stridePhase = 0.0F;
-    private float prevStrideAmplitude = 0.0F;
-    private float strideAmplitude = 0.0F;
-    private int clientLeftMeleeTicks = 0;
-    private int clientRightMeleeTicks = 0;
+    private final MechShoulderRuntime leftShoulder = new MechShoulderRuntime(
+            -1, -HOWITZER_MAX_REL_YAW_DEG, HOWITZER_MAX_REL_YAW_DEG,
+            DATA_MISSILE_PHASE, DATA_SHOULDER_REL_YAW, DATA_SHOULDER_PITCH, DATA_SHOULDER_FIRE_SEQ, DATA_SHOULDER_CHARGING
+    );
 
     public HeavyMechEntity(EntityType<? extends HeavyMechEntity> entityType, Level level) {
         super(entityType, level);
@@ -310,6 +223,11 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             case SLOT_LEFT_SHOULDER -> this.getShoulderWeapon();
             default -> MechWeaponKind.NONE;
         };
+    }
+
+    @Override
+    protected MechMeleeStats getMeleeStats() {
+        return MELEE_STATS;
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -392,10 +310,12 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
         ));
     }
 
+    @Override
     public MechWeaponKind getRightArmWeapon() {
         return MechWeaponKind.byId(this.entityData.get(DATA_RIGHT_ARM_WEAPON));
     }
 
+    @Override
     public MechWeaponKind getLeftArmWeapon() {
         return MechWeaponKind.byId(this.entityData.get(DATA_LEFT_ARM_WEAPON));
     }
@@ -405,8 +325,17 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
     }
 
     @Override
-    public boolean canUseMeleeSlam() {
-        return !(this.getRightArmWeapon().isRangedArmWeapon() && this.getLeftArmWeapon().isRangedArmWeapon());
+    public MechArmRuntime getRightArmRuntime() {
+        return this.rightArm;
+    }
+
+    @Override
+    public MechArmRuntime getLeftArmRuntime() {
+        return this.leftArm;
+    }
+
+    public MechShoulderRuntime getLeftShoulderRuntime() {
+        return this.leftShoulder;
     }
 
     public boolean hasAnyRangedWeapon() {
@@ -415,23 +344,20 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
                 || this.getShoulderWeapon().isOffensiveShoulderWeapon();
     }
 
-    @Override
-    public List<ChainfistBehavior.ArmChannel> getChainfistChannels() {
-        return List.of(this.rightArm.chainChannel, this.leftArm.chainChannel);
-    }
-
     public boolean isChainfistSawingHeavyTarget() {
         return this.isAnyChainfistSawingHeavyTarget();
     }
 
+    @Override
+    public boolean shouldResetIdleTorsoPose() {
+        return !this.isGatlingActive() && !this.isMissileLaunchingPhase();
+    }
+
     private boolean shouldRefreshMeleeTarget() {
-        if (this.isUnderModification()
-                || this.isMissileLaunchingPhase()
-                || !this.canUseMeleeSlam()
-                || this.isChainfistSawingHeavyTarget()) {
-            return false;
-        }
-        return true;
+        return !this.isUnderModification()
+                && !this.isMissileLaunchingPhase()
+                && this.canUseMeleeSlam()
+                && !this.isChainfistSawingHeavyTarget();
     }
 
     private boolean shouldSwitchMeleeTarget(LivingEntity currentTarget, LivingEntity candidateTarget) {
@@ -459,7 +385,7 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
     protected void onRelaxGimbalsForMaintenance() {
         this.relaxArmGimbal(this.rightArm);
         this.relaxArmGimbal(this.leftArm);
-        this.relaxShoulderGimbal();
+        this.leftShoulder.relaxGimbal(this.entityData);
     }
 
     @Override
@@ -483,13 +409,7 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             this.leftArm.onWeaponSwapped(this.entityData);
         }
         if (prevShoulder != nextShoulder) {
-            this.entityData.set(DATA_SHOULDER_CHARGING, false);
-            this.entityData.set(DATA_SHOULDER_REL_YAW, 0.0F);
-            this.entityData.set(DATA_SHOULDER_PITCH, 0.0F);
-            this.entityData.set(DATA_MISSILE_PHASE, MISSILE_PHASE_COOLDOWN);
-            this.missileCooldown = 20;
-            this.pendingMissileCooldown = MISSILE_COOLDOWN_TICKS;
-            this.missileStowTimer = 0;
+            this.leftShoulder.onWeaponSwapped(this.entityData);
         }
     }
 
@@ -511,134 +431,26 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
         // Re-lock combat body yaw after MoveControl / BodyRotationControl so gimbal relYaw & barrel match bullets 1:1
         LivingEntity currentTarget = this.getTarget();
         boolean hasLivingTarget = currentTarget != null && currentTarget.isAlive() && !currentTarget.isSpectator();
-        if (!this.isUnderModification()
-                && this.combatBodyLockActive
-                && (hasLivingTarget || this.isMissileLaunchingPhase() || this.isChainfistFinishingSwing())) {
-            this.yBodyRot = this.lockedCombatBodyYaw;
-            this.setYRot(this.lockedCombatBodyYaw);
-        } else {
-            this.combatBodyLockActive = false;
-        }
-        this.entityData.set(DATA_BODY_YAW, this.yBodyRot);
+        this.applyPostTickCombatBodyYawLock(
+                hasLivingTarget || this.isMissileLaunchingPhase() || this.isChainfistFinishingSwing()
+        );
 
-        // Verify exclusive modification lock validity
         this.tickModificationLock(serverLevel);
         this.entityData.set(DATA_COMBAT_TARGET_LOCKED, ChainfistBehavior.shouldRevThrottle(serverLevel, this));
 
         this.tickArmThermal(serverLevel, this.rightArm, this.getRightArmWeapon());
         this.tickArmThermal(serverLevel, this.leftArm, this.getLeftArmWeapon());
 
-        // Advance shoulder missile pod cooldown & stowing independently so movement/arms resume immediately
-        if (this.getShoulderWeapon() == MechWeaponKind.SHOULDER_MISSILE_POD) {
-            byte missilePhase = this.getMissilePhase();
-            if (missilePhase == MISSILE_PHASE_COOLDOWN) {
-                if (this.missileCooldown > 0) {
-                    this.missileCooldown--;
-                }
-            } else if (missilePhase == MISSILE_PHASE_STOWING) {
-                this.missileStowTimer--;
-                if (!this.closedDoorSoundPlayed && this.missileStowTimer <= MISSILE_STOW_TICKS / 2) {
-                    this.closedDoorSoundPlayed = true;
-                    serverLevel.playSound(null, this.getX(), this.getY() + 2.6D, this.getZ(),
-                            SoundEvents.IRON_DOOR_CLOSE, SoundSource.HOSTILE, 0.95F, 0.82F);
-                }
-                if (this.missileStowTimer <= 0) {
-                    this.entityData.set(DATA_MISSILE_PHASE, MISSILE_PHASE_COOLDOWN);
-                    this.missileCooldown = this.pendingMissileCooldown;
-                    this.pendingMissileCooldown = MISSILE_COOLDOWN_TICKS;
-                }
-            }
-        } else if (this.getMissilePhase() != MISSILE_PHASE_COOLDOWN) {
-            this.entityData.set(DATA_MISSILE_PHASE, MISSILE_PHASE_COOLDOWN);
-        }
-
-        // Advance shoulder shield field active state when deployed in combat
+        this.leftShoulder.tickMissileCoolingAndStow(
+                serverLevel, this, this.entityData, this.getShoulderWeapon(), 2.6D
+        );
         this.tickServerShieldField(serverLevel, hasLivingTarget);
 
-        if (!this.isUnderModification() && (this.getTarget() == null || !this.getTarget().isAlive())) {
-            if (!this.rightArm.getChainChannel().isEquipped()
-                    || !this.rightArm.getChainChannel().isFinishingSwing(this.entityData)) {
-                this.rightArm.resetChainfistState(this.entityData);
-                this.rightArm.setActiveFiring(this.entityData, false, false);
-            }
-            if (!this.leftArm.getChainChannel().isEquipped()
-                    || !this.leftArm.getChainChannel().isFinishingSwing(this.entityData)) {
-                this.leftArm.resetChainfistState(this.entityData);
-                this.leftArm.setActiveFiring(this.entityData, false, false);
-            }
-            this.relaxArmGimbal(this.rightArm);
-            this.relaxArmGimbal(this.leftArm);
-            this.relaxShoulderGimbal();
+        if (!this.isUnderModification() && !hasLivingTarget) {
+            this.relaxIdleArmsIfNotFinishingChainfist();
+            this.leftShoulder.relaxGimbal(this.entityData);
             this.entityData.set(DATA_SHOULDER_CHARGING, false);
         }
-    }
-
-    private void relaxArmGimbal(ArmRuntime arm) {
-        float relYaw = Mth.approachDegrees(this.entityData.get(arm.relYawAcc), 0.0F, 8.0F);
-        float pitch = Mth.approachDegrees(this.entityData.get(arm.pitchAcc), 0.0F, 8.0F);
-        this.entityData.set(arm.relYawAcc, relYaw);
-        this.entityData.set(arm.pitchAcc, pitch);
-    }
-
-    private void relaxShoulderGimbal() {
-        float relYaw = Mth.approachDegrees(this.getShoulderRelYaw(), 0.0F, 6.0F);
-        float pitch = Mth.approachDegrees(this.getShoulderPitch(), 0.0F, 6.0F);
-        this.entityData.set(DATA_SHOULDER_REL_YAW, relYaw);
-        this.entityData.set(DATA_SHOULDER_PITCH, pitch);
-    }
-
-    private void tickArmThermal(ServerLevel serverLevel, ArmRuntime arm, MechWeaponKind weapon) {
-        if (weapon != MechWeaponKind.ARM_GATLING) {
-            if (arm.heat > 0.0F || arm.overheated) {
-                arm.heat = 0.0F;
-                arm.overheated = false;
-                this.entityData.set(arm.heatAcc, 0.0F);
-                this.entityData.set(arm.overheatedAcc, false);
-            }
-            return;
-        }
-
-        boolean firingNow = this.entityData.get(arm.firingAcc);
-        if (arm.overheated) {
-            arm.heat = Math.max(0.0F, arm.heat - GATLING_COOL_OVERHEAT_PER_TICK);
-            if (this.tickCount % 2 == 0) {
-                Vec3 muzzle = this.getArmMuzzlePos(arm, weapon);
-                Vec3 barrelDir = this.getArmAimDirection(arm);
-                serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(), muzzle.x, muzzle.y, muzzle.z, 2, 0.08D, 0.08D, 0.08D, 0.03D);
-                serverLevel.sendParticles(ParticleTypes.SMOKE, muzzle.x, muzzle.y, muzzle.z, 2, 0.05D, 0.05D, 0.05D, 0.02D);
-                if (arm.heat > 55.0F && this.tickCount % 4 == 0) {
-                    serverLevel.sendParticles(
-                            ParticleTypes.FLAME,
-                            muzzle.x - barrelDir.x * 0.25D,
-                            muzzle.y - barrelDir.y * 0.25D,
-                            muzzle.z - barrelDir.z * 0.25D,
-                            1,
-                            0.04D,
-                            0.04D,
-                            0.04D,
-                            0.01D
-                    );
-                }
-            }
-            if (this.tickCount % 16 == 0) {
-                Vec3 muzzle = this.getArmMuzzlePos(arm, weapon);
-                serverLevel.playSound(null, muzzle.x, muzzle.y, muzzle.z,
-                        SoundEvents.FIRE_EXTINGUISH, SoundSource.HOSTILE, 0.45F, 1.35F);
-            }
-            if (arm.heat <= 0.0F) {
-                arm.overheated = false;
-            }
-        } else if (!firingNow && arm.heat > 0.0F) {
-            arm.heat = Math.max(0.0F, arm.heat - GATLING_COOL_NORMAL_PER_TICK);
-        }
-
-        if (firingNow && arm.heat >= 65.0F && this.tickCount % 3 == 0) {
-            Vec3 muzzle = this.getArmMuzzlePos(arm, weapon);
-            serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(), muzzle.x, muzzle.y, muzzle.z, 1, 0.04D, 0.04D, 0.04D, 0.02D);
-        }
-
-        this.entityData.set(arm.heatAcc, arm.heat);
-        this.entityData.set(arm.overheatedAcc, arm.overheated);
     }
 
     private void tickClientVisuals() {
@@ -647,106 +459,10 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
         boolean targetLocked = this.isCombatTargetLockedClient() && !this.isUnderModification() && !this.isInGuiPreview();
         this.rightArm.tickClient(this.entityData, this.getRightArmWeapon(), targetLocked);
         this.leftArm.tickClient(this.entityData, this.getLeftArmWeapon(), targetLocked);
+        this.leftShoulder.tickClient(this.entityData, this.getShoulderWeapon());
 
-        this.prevLidOpenProgress = this.lidOpenProgress;
-        this.prevPodElevationRad = this.podElevationRad;
-        if (this.getShoulderWeapon() == MechWeaponKind.SHOULDER_MISSILE_POD) {
-            byte phase = this.getMissilePhase();
-            switch (phase) {
-                case MISSILE_PHASE_OPENING -> {
-                    this.lidOpenProgress = Mth.approach(this.lidOpenProgress, 1.0F, 0.19F);
-                    this.podElevationRad = Mth.approach(this.podElevationRad, 0.0F, 0.08F);
-                }
-                case MISSILE_PHASE_ELEVATING, MISSILE_PHASE_FIRING -> {
-                    this.lidOpenProgress = 1.0F;
-                    this.podElevationRad = Mth.approach(this.podElevationRad, MAX_POD_ELEV_RAD, 0.075F);
-                }
-                case MISSILE_PHASE_STOWING -> {
-                    this.podElevationRad = Mth.approach(this.podElevationRad, 0.0F, 0.085F);
-                    if (this.podElevationRad < 0.08F) {
-                        this.lidOpenProgress = Mth.approach(this.lidOpenProgress, 0.0F, 0.19F);
-                    }
-                }
-                default -> {
-                    this.podElevationRad = Mth.approach(this.podElevationRad, 0.0F, 0.085F);
-                    this.lidOpenProgress = Mth.approach(this.lidOpenProgress, 0.0F, 0.19F);
-                }
-            }
-        } else {
-            this.podElevationRad = 0.0F;
-            this.lidOpenProgress = 0.0F;
-        }
-
-        this.prevShoulderRelYaw = this.clientShoulderRelYaw;
-        this.prevShoulderPitch = this.clientShoulderPitch;
-        this.clientShoulderRelYaw = Mth.lerp(0.55F, this.clientShoulderRelYaw, this.getShoulderRelYaw());
-        this.clientShoulderPitch = Mth.lerp(0.55F, this.clientShoulderPitch, this.getShoulderPitch());
-
-        this.prevShoulderRecoil = this.shoulderRecoil;
-        int shoulderSeq = this.entityData.get(DATA_SHOULDER_FIRE_SEQ);
-        if (shoulderSeq != this.lastShoulderFireSeq) {
-            this.lastShoulderFireSeq = shoulderSeq;
-            this.shoulderRecoil = 1.0F;
-        } else {
-            this.shoulderRecoil = Math.max(0.0F, this.shoulderRecoil - 0.14F);
-        }
-
-        // Procedural ground-synchronized heavy mech leg stride
-        double dx = this.getX() - this.xo;
-        double dz = this.getZ() - this.zo;
-        double horizMove = Math.hypot(dx, dz);
-        float instSpeed = (float) Math.max(
-                Mth.clamp(horizMove / 0.18D, 0.0D, 1.25D),
-                this.walkAnimation.speed()
-        );
-        this.prevStrideAmplitude = this.strideAmplitude;
-        this.strideAmplitude = Mth.lerp(0.35F, this.strideAmplitude, instSpeed);
-        if (this.strideAmplitude < 0.025F && instSpeed < 0.02F) {
-            this.strideAmplitude = 0.0F;
-        }
-        this.prevStridePhase = this.stridePhase;
-        if (this.strideAmplitude > 0.02F) {
-            this.stridePhase += 0.16F + this.strideAmplitude * 0.42F;
-        }
-
-        if (this.clientLeftMeleeTicks > 0) {
-            this.clientLeftMeleeTicks--;
-        }
-        if (this.clientRightMeleeTicks > 0) {
-            this.clientRightMeleeTicks--;
-        }
-
+        this.tickClientStrideAndMeleeTimers(0.18D, 1.25D, 0.16F, 0.42F, false);
         this.tickClientShieldVisuals();
-    }
-
-    public ArmRuntime getRightArmRuntime() {
-        return this.rightArm;
-    }
-
-    public ArmRuntime getLeftArmRuntime() {
-        return this.leftArm;
-    }
-
-    public boolean isGatlingActive() {
-        return (this.getRightArmWeapon() == MechWeaponKind.ARM_GATLING && this.entityData.get(DATA_RIGHT_ACTIVE))
-                || (this.getLeftArmWeapon() == MechWeaponKind.ARM_GATLING && this.entityData.get(DATA_LEFT_ACTIVE));
-    }
-
-    public boolean isChainfistFinishingSwing() {
-        return this.isAnyChainfistFinishingSwing();
-    }
-
-    public boolean isRightArmActive() {
-        return this.rightArm.isActiveClient(this.entityData);
-    }
-
-    public boolean isLeftArmActive() {
-        return this.leftArm.isActiveClient(this.entityData);
-    }
-
-    private void recordCombatBodyYaw(float bodyYaw) {
-        this.combatBodyLockActive = true;
-        this.lockedCombatBodyYaw = bodyYaw;
     }
 
     public byte getMissilePhase() {
@@ -766,44 +482,29 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
     }
 
     public float getInterpolatedLidOpen(float partialTick) {
-        return Mth.lerp(partialTick, this.prevLidOpenProgress, this.lidOpenProgress);
+        return this.leftShoulder.getInterpolatedLidOpen(partialTick);
     }
 
     public float getInterpolatedPodElevationRad(float partialTick) {
-        return Mth.lerp(partialTick, this.prevPodElevationRad, this.podElevationRad);
+        return this.leftShoulder.getInterpolatedPodElev(partialTick);
     }
 
     public float getInterpolatedShoulderRelYaw(float partialTick) {
-        return Mth.lerp(partialTick, this.prevShoulderRelYaw, this.clientShoulderRelYaw);
+        return this.leftShoulder.getInterpolatedRelYaw(partialTick);
     }
 
     public float getInterpolatedShoulderPitch(float partialTick) {
-        return Mth.lerp(partialTick, this.prevShoulderPitch, this.clientShoulderPitch);
+        return this.leftShoulder.getInterpolatedPitch(partialTick);
     }
 
     public float getInterpolatedShoulderRecoil(float partialTick) {
-        return Mth.lerp(partialTick, this.prevShoulderRecoil, this.shoulderRecoil);
+        return this.leftShoulder.getInterpolatedRecoil(partialTick);
     }
 
-    public float getInterpolatedStridePhase(float partialTick) {
-        return Mth.lerp(partialTick, this.prevStridePhase, this.stridePhase);
-    }
-
-    public float getInterpolatedStrideAmplitude(float partialTick) {
-        return Mth.lerp(partialTick, this.prevStrideAmplitude, this.strideAmplitude);
-    }
-
-    public boolean isLeftMeleeSwingingClient() {
-        return this.clientLeftMeleeTicks > 0;
-    }
-
-    public boolean isRightMeleeSwingingClient() {
-        return this.clientRightMeleeTicks > 0;
-    }
-
-    public Vec3 getArmGimbalPos(ArmRuntime arm) {
-        Vec3 fwd = Vec3.directionFromRotation(0.0F, this.yBodyRot).normalize();
-        Vec3 right = new Vec3(-fwd.z, 0.0D, fwd.x).normalize();
+    @Override
+    public Vec3 getArmGimbalPos(MechArmRuntime arm) {
+        Vec3 fwd = this.getHorizontalForward();
+        Vec3 right = this.getHorizontalRight(fwd);
         // Matches right (-14, 24.5, -6) and left (+14, 24.5, -6) arm gimbal pivots
         return new Vec3(this.getX(), this.getY(), this.getZ())
                 .add(right.scale(arm.sideSign * 0.875D))
@@ -811,100 +512,12 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
                 .add(fwd.scale(0.375D));
     }
 
-    public Vec3 getArmAimDirection(ArmRuntime arm) {
-        float relYaw = this.entityData.get(arm.relYawAcc);
-        float pitch = this.entityData.get(arm.pitchAcc);
-        return Vec3.directionFromRotation(pitch, this.yBodyRot + relYaw).normalize();
-    }
-
-    public Vec3 getArmMuzzlePos(ArmRuntime arm, MechWeaponKind kind) {
-        double barrelLen = switch (kind) {
-            case ARM_SHOTGUN -> 1.0625D;
-            case ARM_BURST_RIFLE -> 1.3125D;
-            default -> 1.375D;
-        };
-        return this.getArmGimbalPos(arm).add(this.getArmAimDirection(arm).scale(barrelLen));
-    }
-
-    private Vec3 getArmMuzzlePosForTarget(ArmRuntime arm, MechWeaponKind kind, @Nullable LivingEntity target) {
-        double barrelLen = switch (kind) {
-            case ARM_SHOTGUN -> 1.0625D;
-            case ARM_BURST_RIFLE -> 1.3125D;
-            default -> 1.375D;
-        };
-        Vec3 gimbalPos = this.getArmGimbalPos(arm);
-        double spawnDist = barrelLen;
-        if (target != null && target.isAlive()) {
-            double distToCenter = gimbalPos.distanceTo(target.getBoundingBox().getCenter());
-            spawnDist = Math.min(barrelLen, Math.max(0.45D, distToCenter - 0.25D));
-        }
-        return gimbalPos.add(this.getArmAimDirection(arm).scale(spawnDist));
-    }
-
-    private void fireArmGatlingRound(ServerLevel serverLevel, ArmRuntime arm, @Nullable LivingEntity target) {
-        Vec3 barrelDir = this.getArmAimDirection(arm);
-        Vec3 muzzle = this.getArmMuzzlePosForTarget(arm, MechWeaponKind.ARM_GATLING, target);
-        RaycastHelper.fireHitscan(serverLevel, this, muzzle, barrelDir, ShellStats.HEAVY_MECH_GATLING_ROUND, 1, true);
-        this.entityData.set(arm.fireSeqAcc, this.entityData.get(arm.fireSeqAcc) + 1);
-
-        arm.heat = Math.min(100.0F, arm.heat + GATLING_HEAT_PER_ROUND);
-        if (arm.heat >= 100.0F && !arm.overheated) {
-            arm.overheated = true;
-            serverLevel.playSound(null, muzzle.x, muzzle.y, muzzle.z,
-                    SoundEvents.LAVA_EXTINGUISH, SoundSource.HOSTILE, 0.95F, 0.78F);
-            serverLevel.playSound(null, muzzle.x, muzzle.y, muzzle.z,
-                    SoundEvents.FIRE_EXTINGUISH, SoundSource.HOSTILE, 0.90F, 0.75F);
-            serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(), muzzle.x, muzzle.y, muzzle.z,
-                    8, 0.14D, 0.14D, 0.14D, 0.06D);
-        }
-    }
-
-    private void fireArmShotgunBlast(ServerLevel serverLevel, ArmRuntime arm, @Nullable LivingEntity target) {
-        Vec3 barrelDir = this.getArmAimDirection(arm);
-        Vec3 muzzle = this.getArmMuzzlePosForTarget(arm, MechWeaponKind.ARM_SHOTGUN, target);
-        RaycastHelper.fireHitscan(
-                serverLevel,
-                this,
-                muzzle,
-                barrelDir,
-                ShellStats.MECH_HEAVY_SHOTGUN_PELLET,
-                SHOTGUN_PELLET_COUNT,
-                true
-        );
-        this.entityData.set(arm.fireSeqAcc, this.entityData.get(arm.fireSeqAcc) + 1);
-
-        serverLevel.sendParticles(ModParticles.MUZZLE_FLASH.get(), muzzle.x, muzzle.y, muzzle.z, 2, 0.08D, 0.08D, 0.08D, 0.03D);
-        serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(), muzzle.x, muzzle.y, muzzle.z, 5, 0.12D, 0.10D, 0.12D, 0.04D);
-        serverLevel.playSound(null, muzzle.x, muzzle.y, muzzle.z,
-                SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 0.75F, 1.48F + this.random.nextFloat() * 0.14F);
-        serverLevel.playSound(null, muzzle.x, muzzle.y, muzzle.z,
-                SoundEvents.FIREWORK_ROCKET_BLAST, SoundSource.HOSTILE, 1.15F, 0.72F + this.random.nextFloat() * 0.12F);
-    }
-
-    private void fireArmBurstRound(ServerLevel serverLevel, ArmRuntime arm, @Nullable LivingEntity target) {
-        Vec3 barrelDir = this.getArmAimDirection(arm);
-        Vec3 muzzle = this.getArmMuzzlePosForTarget(arm, MechWeaponKind.ARM_BURST_RIFLE, target);
-        RaycastHelper.fireHitscan(serverLevel, this, muzzle, barrelDir, ShellStats.MECH_BURST_RIFLE_ROUND, 1, true);
-        this.entityData.set(arm.fireSeqAcc, this.entityData.get(arm.fireSeqAcc) + 1);
-
-        serverLevel.playSound(null, muzzle.x, muzzle.y, muzzle.z,
-                SoundEvents.FIREWORK_ROCKET_BLAST, SoundSource.HOSTILE, 0.95F, 1.55F + this.random.nextFloat() * 0.12F);
-    }
-
     public boolean isMissileLaunchingPhase() {
-        if (this.getShoulderWeapon() != MechWeaponKind.SHOULDER_MISSILE_POD) {
-            return false;
-        }
-        byte phase = this.getMissilePhase();
-        return phase == MISSILE_PHASE_OPENING
-                || phase == MISSILE_PHASE_ELEVATING
-                || phase == MISSILE_PHASE_FIRING;
+        return this.leftShoulder.isMissileLaunching(this.entityData, this.getShoulderWeapon());
     }
 
     public boolean isMissileReady() {
-        return this.getShoulderWeapon() == MechWeaponKind.SHOULDER_MISSILE_POD
-                && this.getMissilePhase() == MISSILE_PHASE_COOLDOWN
-                && this.missileCooldown <= 0;
+        return this.leftShoulder.isMissileReady(this.entityData, this.getShoulderWeapon());
     }
 
     public void beginMissileStowing(ServerLevel serverLevel) {
@@ -912,24 +525,26 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
     }
 
     public void beginMissileStowing(ServerLevel serverLevel, boolean applyFullCooldown) {
-        if (this.getMissilePhase() == MISSILE_PHASE_STOWING || this.getMissilePhase() == MISSILE_PHASE_COOLDOWN) {
-            return;
-        }
-        this.pendingMissileCooldown = applyFullCooldown ? MISSILE_COOLDOWN_TICKS : 0;
-        this.entityData.set(DATA_MISSILE_PHASE, MISSILE_PHASE_STOWING);
-        this.missileStowTimer = MISSILE_STOW_TICKS;
-        this.closedDoorSoundPlayed = false;
-        serverLevel.playSound(null, this.getX(), this.getY() + 2.6D, this.getZ(),
-                SoundEvents.PISTON_CONTRACT, SoundSource.HOSTILE, 0.85F, 1.05F);
+        this.leftShoulder.beginStowing(
+                serverLevel,
+                this,
+                this.entityData,
+                applyFullCooldown ? MISSILE_COOLDOWN_TICKS : 0,
+                2.6D
+        );
     }
 
     public static boolean isHeavyTarget(LivingEntity entity) {
         return UnitTagHelper.isHeavyTarget(entity);
     }
 
+    public static boolean isHeavyChainfistBiteTarget(LivingEntity entity) {
+        return ChainfistBehavior.isHeavyBiteTarget(entity);
+    }
+
     public Vec3 getMissilePodPivotPos() {
-        Vec3 fwd = Vec3.directionFromRotation(0.0F, this.yBodyRot).normalize();
-        Vec3 right = new Vec3(-fwd.z, 0.0D, fwd.x).normalize();
+        Vec3 fwd = this.getHorizontalForward();
+        Vec3 right = this.getHorizontalRight(fwd);
         return new Vec3(this.getX(), this.getY(), this.getZ())
                 .add(right.scale(-0.71875D))
                 .add(0.0D, 2.65625D, 0.0D)
@@ -937,8 +552,8 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
     }
 
     public Vec3 getShoulderWeaponPivotPos(MechWeaponKind shoulder) {
-        Vec3 fwd = Vec3.directionFromRotation(0.0F, this.yBodyRot).normalize();
-        Vec3 right = new Vec3(-fwd.z, 0.0D, fwd.x).normalize();
+        Vec3 fwd = this.getHorizontalForward();
+        Vec3 right = this.getHorizontalRight(fwd);
         double yPx = shoulder == MechWeaponKind.SHOULDER_ANTI_MATERIEL ? 2.7125D : 2.70D;
         return new Vec3(this.getX(), this.getY(), this.getZ())
                 .add(right.scale(-0.71875D))
@@ -951,8 +566,8 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
     }
 
     public boolean hasMissileOverheadClearance(ServerLevel serverLevel) {
-        Vec3 fwd = Vec3.directionFromRotation(0.0F, this.yBodyRot).normalize();
-        Vec3 right = new Vec3(-fwd.z, 0.0D, fwd.x).normalize();
+        Vec3 fwd = this.getHorizontalForward();
+        Vec3 right = this.getHorizontalRight(fwd);
         Vec3 podPivot = this.getMissilePodPivotPos();
         Vec3 podDir = Vec3.directionFromRotation(-38.0F, this.yBodyRot).normalize();
 
@@ -964,17 +579,6 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             }
         }
         return !hasColliderBlock(serverLevel, podPivot, podPivot.add(0.0D, 3.2D, 0.0D));
-    }
-
-    private static boolean hasColliderBlock(Level level, Vec3 start, Vec3 end) {
-        BlockHitResult clip = level.clip(new ClipContext(
-                start,
-                end,
-                ClipContext.Block.COLLIDER,
-                ClipContext.Fluid.NONE,
-                CollisionContext.empty()
-        ));
-        return clip.getType() != HitResult.Type.MISS;
     }
 
     private Vec3 getMissileApexPos() {
@@ -1011,7 +615,7 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
     }
 
     public List<LivingEntity> scanMissileTargetPool(ServerLevel serverLevel) {
-        Vec3 podFwd = Vec3.directionFromRotation(0.0F, this.yBodyRot).normalize();
+        Vec3 podFwd = this.getHorizontalForward();
         Vec3 apexPos = this.getMissileApexPos();
         Faction myFaction = this.getFaction();
         AABB box = this.getBoundingBox().inflate(
@@ -1031,9 +635,7 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
                 continue;
             }
             int denseClusterCount = AoETargetingHelper.countHostileUnitsInRadius(
-                    candidate,
-                    allHostiles,
-                    AoETargetingHelper.NON_HEAVY_CLUSTER_RADIUS_SQR
+                    candidate, allHostiles, AoETargetingHelper.NON_HEAVY_CLUSTER_RADIUS_SQR
             );
             if (!AoETargetingHelper.isQualifiedAoETarget(candidate, denseClusterCount)) {
                 continue;
@@ -1116,26 +718,10 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
         return allocatedIds;
     }
 
-    @Nullable
-    public LivingEntity findNearbyFrontMeleeTarget(ServerLevel serverLevel) {
-        AABB box = this.getBoundingBox().inflate(MELEE_AOE_RANGE, 1.5D, MELEE_AOE_RANGE);
-        List<LivingEntity> candidates = serverLevel.getEntitiesOfClass(LivingEntity.class, box, candidate ->
-                candidate != this
-                        && candidate.isAlive()
-                        && !candidate.isSpectator()
-                        && this.getFaction().isHostileTo(IFactionUnit.resolveFaction(candidate))
-                        && this.distanceToSqr(candidate) <= 4.2D * 4.2D
-                        && CombatFacingGuard.isFacingTarget(this, candidate, 45.0F)
-        );
-        return candidates.stream()
-                .min(Comparator.comparingDouble(this::distanceToSqr))
-                .orElse(null);
-    }
-
     private void launchSalvoMissile(ServerLevel serverLevel, LivingEntity target, int tubeIdx) {
         float bodyYaw = this.yBodyRot;
-        Vec3 fwd = Vec3.directionFromRotation(0.0F, bodyYaw).normalize();
-        Vec3 right = new Vec3(-fwd.z, 0.0D, fwd.x).normalize();
+        Vec3 fwd = this.getHorizontalForward();
+        Vec3 right = this.getHorizontalRight(fwd);
 
         Vec3 podDir = Vec3.directionFromRotation(-38.0F, bodyYaw).normalize();
         Vec3 podPivot = this.getMissilePodPivotPos();
@@ -1165,20 +751,24 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
         );
         serverLevel.addFreshEntity(missile);
 
-        serverLevel.sendParticles(ModParticles.MUZZLE_FLASH.get(), launchPos.x, launchPos.y, launchPos.z, 2, 0.06D, 0.06D, 0.06D, 0.02D);
+        serverLevel.sendParticles(ModParticles.MUZZLE_FLASH.get(), launchPos.x, launchPos.y, launchPos.z,
+                2, 0.06D, 0.06D, 0.06D, 0.02D);
         Vec3 backblast = podPivot.add(podDir.scale(-0.55D));
-        serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(), backblast.x, backblast.y, backblast.z, 6, 0.16D, 0.14D, 0.16D, 0.06D);
+        serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(), backblast.x, backblast.y, backblast.z,
+                6, 0.16D, 0.14D, 0.16D, 0.06D);
 
         serverLevel.playSound(null, launchPos.x, launchPos.y, launchPos.z,
-                SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.HOSTILE, 1.35F, 0.78F + this.random.nextFloat() * 0.16F);
+                SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.HOSTILE,
+                1.35F, 0.78F + this.random.nextFloat() * 0.16F);
         serverLevel.playSound(null, launchPos.x, launchPos.y, launchPos.z,
-                SoundEvents.BLAZE_SHOOT, SoundSource.HOSTILE, 0.95F, 0.65F + this.random.nextFloat() * 0.12F);
+                SoundEvents.BLAZE_SHOOT, SoundSource.HOSTILE,
+                0.95F, 0.65F + this.random.nextFloat() * 0.12F);
     }
 
-    private void fireShoulderHowitzer(ServerLevel serverLevel) {
+    private void fireShoulderHowitzer(ServerLevel serverLevel, @Nullable LivingEntity target) {
         Vec3 pivot = this.getShoulderWeaponPivotPos(MechWeaponKind.SHOULDER_HOWITZER);
         Vec3 aimDir = this.getShoulderAimDirection();
-        Vec3 muzzle = pivot.add(aimDir.scale(1.125D));
+        Vec3 muzzle = this.clampMuzzleForTarget(pivot, aimDir, 1.125D, target, serverLevel);
 
         BaseShellEntity shell = new BaseShellEntity(
                 serverLevel,
@@ -1190,18 +780,22 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
         serverLevel.addFreshEntity(shell);
         this.entityData.set(DATA_SHOULDER_FIRE_SEQ, this.entityData.get(DATA_SHOULDER_FIRE_SEQ) + 1);
 
-        serverLevel.sendParticles(ModParticles.MUZZLE_FLASH.get(), muzzle.x, muzzle.y, muzzle.z, 3, 0.14D, 0.14D, 0.14D, 0.04D);
-        serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(), muzzle.x, muzzle.y, muzzle.z, 10, 0.24D, 0.20D, 0.24D, 0.06D);
+        serverLevel.sendParticles(ModParticles.MUZZLE_FLASH.get(), muzzle.x, muzzle.y, muzzle.z,
+                3, 0.14D, 0.14D, 0.14D, 0.04D);
+        serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(), muzzle.x, muzzle.y, muzzle.z,
+                10, 0.24D, 0.20D, 0.24D, 0.06D);
         serverLevel.playSound(null, muzzle.x, muzzle.y, muzzle.z,
-                SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 1.9F, 0.78F + this.random.nextFloat() * 0.12F);
+                SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE,
+                1.9F, 0.78F + this.random.nextFloat() * 0.12F);
         serverLevel.playSound(null, muzzle.x, muzzle.y, muzzle.z,
-                SoundEvents.FIREWORK_ROCKET_LARGE_BLAST, SoundSource.HOSTILE, 1.35F, 0.62F + this.random.nextFloat() * 0.10F);
+                SoundEvents.FIREWORK_ROCKET_LARGE_BLAST, SoundSource.HOSTILE,
+                1.35F, 0.62F + this.random.nextFloat() * 0.10F);
     }
 
-    private void fireShoulderAntiMateriel(ServerLevel serverLevel) {
+    private void fireShoulderAntiMateriel(ServerLevel serverLevel, @Nullable LivingEntity target) {
         Vec3 pivot = this.getShoulderWeaponPivotPos(MechWeaponKind.SHOULDER_ANTI_MATERIEL);
         Vec3 aimDir = this.getShoulderAimDirection();
-        Vec3 muzzle = pivot.add(aimDir.scale(1.5625D));
+        Vec3 muzzle = this.clampMuzzleForTarget(pivot, aimDir, 1.5625D, target, serverLevel);
 
         RaycastHelper.fireHitscan(
                 serverLevel,
@@ -1214,210 +808,20 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
         );
         this.entityData.set(DATA_SHOULDER_FIRE_SEQ, this.entityData.get(DATA_SHOULDER_FIRE_SEQ) + 1);
 
-        serverLevel.sendParticles(ModParticles.MUZZLE_FLASH.get(), muzzle.x, muzzle.y, muzzle.z, 3, 0.10D, 0.10D, 0.10D, 0.03D);
-        serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(), muzzle.x, muzzle.y, muzzle.z, 6, 0.14D, 0.12D, 0.14D, 0.04D);
+        serverLevel.sendParticles(ModParticles.MUZZLE_FLASH.get(), muzzle.x, muzzle.y, muzzle.z,
+                3, 0.10D, 0.10D, 0.10D, 0.03D);
+        serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(), muzzle.x, muzzle.y, muzzle.z,
+                6, 0.14D, 0.12D, 0.14D, 0.04D);
         serverLevel.playSound(null, muzzle.x, muzzle.y, muzzle.z,
-                SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 1.65F, 1.65F + this.random.nextFloat() * 0.12F);
+                SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE,
+                1.65F, 1.65F + this.random.nextFloat() * 0.12F);
         serverLevel.playSound(null, muzzle.x, muzzle.y, muzzle.z,
-                SoundEvents.FIREWORK_ROCKET_LARGE_BLAST, SoundSource.HOSTILE, 1.4F, 1.35F + this.random.nextFloat() * 0.10F);
-    }
-
-    private void executeFanMeleeSlam(ServerLevel serverLevel, boolean useLeftArm) {
-        this.serverMeleeAnimTicks = 14;
-        serverLevel.broadcastEntityEvent(this, useLeftArm ? (byte) 61 : (byte) 62);
-        this.triggerAnim("melee_controller", useLeftArm ? "melee_slam_left" : "melee_slam_right");
-
-        Vec3 mechPos = this.position();
-        Vec3 fwd = Vec3.directionFromRotation(0.0F, this.yBodyRot).normalize();
-        float damage = (float) (12.0F * ModServerConfig.GLOBAL_DAMAGE_MULTIPLIER.get());
-        boolean allowFriendlyFire = ModServerConfig.ALLOW_FRIENDLY_FIRE.get();
-        Faction myFaction = this.getFaction();
-
-        AABB scanBox = this.getBoundingBox().inflate(MELEE_AOE_RANGE, 1.5D, MELEE_AOE_RANGE);
-        List<LivingEntity> candidates = serverLevel.getEntitiesOfClass(LivingEntity.class, scanBox,
-                e -> e != this && e.isAlive() && !e.isSpectator());
-
-        for (LivingEntity enemy : candidates) {
-            if (!allowFriendlyFire && myFaction.isAlliedTo(IFactionUnit.resolveFaction(enemy))) {
-                continue;
-            }
-            Vec3 delta = new Vec3(enemy.getX() - mechPos.x, 0.0D, enemy.getZ() - mechPos.z);
-            double horizDist = delta.length();
-            if (horizDist > MELEE_AOE_RANGE) {
-                continue;
-            }
-            Vec3 toEnemy = horizDist > 1.0E-4D ? delta.scale(1.0D / horizDist) : fwd;
-            if (horizDist <= 1.2D || fwd.dot(toEnemy) >= MELEE_CONE_COS_HALF) {
-                enemy.hurt(this.damageSources().mobAttack(this), damage);
-                com.villagerwarfare.combat.ControlTenacityHelper.applyControlledImpulse(
-                        enemy, toEnemy.x * 0.85D, 0.42D, toEnemy.z * 0.85D);
-            }
-        }
-
-        for (int step = -5; step <= 5; step++) {
-            float angleDeg = this.yBodyRot + step * 12.0F;
-            Vec3 ray = Vec3.directionFromRotation(0.0F, angleDeg).normalize();
-            Vec3 fxPos = mechPos.add(ray.scale(2.1D)).add(0.0D, 0.55D, 0.0D);
-            serverLevel.sendParticles(ModParticles.VOXEL_DEBRIS.get(), fxPos.x, fxPos.y, fxPos.z, 2, 0.12D, 0.08D, 0.12D, 0.14D);
-            if (step % 2 == 0) {
-                serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(), fxPos.x, fxPos.y, fxPos.z, 1, 0.08D, 0.06D, 0.08D, 0.05D);
-            }
-        }
-
-        serverLevel.playSound(null, mechPos.x, mechPos.y + 1.5D, mechPos.z,
-                SoundEvents.IRON_GOLEM_ATTACK, SoundSource.HOSTILE, 1.45F, 0.80F);
-        serverLevel.playSound(null, mechPos.x, mechPos.y + 0.5D, mechPos.z,
-                SoundEvents.ANVIL_LAND, SoundSource.HOSTILE, 0.65F, 0.72F);
-    }
-
-    public static boolean isHeavyChainfistBiteTarget(LivingEntity entity) {
-        return ChainfistBehavior.isHeavyBiteTarget(entity);
-    }
-
-    private void executeSeismicHammerSlam(ServerLevel serverLevel, ArmRuntime arm, LivingEntity primaryVictim) {
-        boolean useLeftArm = arm.sideSign < 0;
-        this.serverMeleeAnimTicks = 14;
-        serverLevel.broadcastEntityEvent(this, useLeftArm ? (byte) 61 : (byte) 62);
-        this.triggerAnim("melee_controller", useLeftArm ? "melee_slam_left" : "melee_slam_right");
-        this.entityData.set(arm.fireSeqAcc, this.entityData.get(arm.fireSeqAcc) + 1);
-
-        double globalScale = ModServerConfig.GLOBAL_DAMAGE_MULTIPLIER.get();
-        DamageSource source = ModDamageTypes.source(serverLevel, ModDamageTypes.SEISMIC_SLAM, this, this);
-        Vec3 impactCenter = primaryVictim.position();
-
-        float directDmg = (float) (SEISMIC_HAMMER_DAMAGE
-                * globalScale
-                * MechWeaponKind.SEISMIC_HAMMER_DAMAGE_PROFILE.computeMultiplier(primaryVictim));
-        boolean directHurt = primaryVictim.hurt(source, directDmg);
-        if (directHurt) {
-            Vec3 away = primaryVictim.position().subtract(this.position());
-            Vec3 horiz = new Vec3(away.x, 0.0D, away.z);
-            Vec3 dir = horiz.lengthSqr() > 1.0E-4D
-                    ? horiz.normalize()
-                    : Vec3.directionFromRotation(0.0F, this.yBodyRot).normalize();
-            ControlTenacityHelper.applyControlledImpulse(primaryVictim, dir.x * 1.15D, 0.56D, dir.z * 1.15D);
-        }
-
-        boolean allowFriendlyFire = ModServerConfig.ALLOW_FRIENDLY_FIRE.get();
-        Faction myFaction = this.getFaction();
-        AABB shockBox = new AABB(impactCenter, impactCenter).inflate(SEISMIC_SHOCKWAVE_RADIUS);
-        List<LivingEntity> nearby = serverLevel.getEntitiesOfClass(
-                LivingEntity.class,
-                shockBox,
-                e -> e != this && e != primaryVictim && e.isAlive() && !e.isSpectator()
-        );
-        for (LivingEntity splashVictim : nearby) {
-            if (!allowFriendlyFire && myFaction.isAlliedTo(IFactionUnit.resolveFaction(splashVictim))) {
-                continue;
-            }
-            double d = impactCenter.distanceTo(splashVictim.position());
-            if (d > SEISMIC_SHOCKWAVE_RADIUS) {
-                continue;
-            }
-            double falloff = Math.max(0.45D, 1.0D - (d / SEISMIC_SHOCKWAVE_RADIUS));
-            float splashDmg = (float) (SEISMIC_HAMMER_DAMAGE * 0.72D * falloff
-                    * globalScale
-                    * MechWeaponKind.SEISMIC_HAMMER_DAMAGE_PROFILE.computeMultiplier(splashVictim));
-            if (splashVictim.hurt(source, splashDmg)) {
-                Vec3 out = splashVictim.position().subtract(impactCenter);
-                Vec3 horizOut = new Vec3(out.x, 0.0D, out.z);
-                Vec3 pushDir = horizOut.lengthSqr() > 1.0E-4D
-                        ? horizOut.normalize()
-                        : Vec3.directionFromRotation(0.0F, this.yBodyRot).normalize();
-                ControlTenacityHelper.applyControlledImpulse(
-                        splashVictim,
-                        pushDir.x * 1.05D * falloff,
-                        0.48D * falloff,
-                        pushDir.z * 1.05D * falloff
-                );
-            }
-        }
-
-        serverLevel.sendParticles(ParticleTypes.EXPLOSION, impactCenter.x, impactCenter.y + 0.35D, impactCenter.z,
-                1, 0.0D, 0.0D, 0.0D, 0.0D);
-        for (int step = 0; step < 16; step++) {
-            double ang = (Math.PI * 2.0D * step) / 16.0D;
-            Vec3 ringPos = impactCenter.add(Math.cos(ang) * 2.4D, 0.25D, Math.sin(ang) * 2.4D);
-            serverLevel.sendParticles(ModParticles.VOXEL_DEBRIS.get(), ringPos.x, ringPos.y, ringPos.z,
-                    2, 0.18D, 0.08D, 0.18D, 0.18D);
-            if (step % 2 == 0) {
-                serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(), ringPos.x, ringPos.y, ringPos.z,
-                        1, 0.12D, 0.06D, 0.12D, 0.06D);
-            }
-        }
-
-        serverLevel.playSound(null, impactCenter.x, impactCenter.y + 0.5D, impactCenter.z,
-                SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 1.45F, 0.72F);
-        serverLevel.playSound(null, impactCenter.x, impactCenter.y + 0.5D, impactCenter.z,
-                SoundEvents.ANVIL_LAND, SoundSource.HOSTILE, 0.95F, 0.62F);
-    }
-
-    private void executePileBunkerThrust(ServerLevel serverLevel, ArmRuntime arm, LivingEntity victim) {
-        this.entityData.set(arm.fireSeqAcc, this.entityData.get(arm.fireSeqAcc) + 1);
-        float dmg = (float) (PILE_BUNKER_DAMAGE
-                * ModServerConfig.GLOBAL_DAMAGE_MULTIPLIER.get()
-                * MechWeaponKind.PILE_BUNKER_DAMAGE_PROFILE.computeMultiplier(victim));
-        DamageSource source = ModDamageTypes.source(serverLevel, ModDamageTypes.MECH_PILE_BUNKER, this, this);
-        boolean hurt = victim.hurt(source, dmg);
-
-        Vec3 hitPos = victim.getBoundingBox().getCenter();
-        if (hurt) {
-            Vec3 away = victim.position().subtract(this.position());
-            Vec3 horiz = new Vec3(away.x, 0.0D, away.z);
-            Vec3 dir = horiz.lengthSqr() > 1.0E-4D
-                    ? horiz.normalize()
-                    : Vec3.directionFromRotation(0.0F, this.yBodyRot).normalize();
-            ControlTenacityHelper.applyControlledImpulse(victim, dir.x * 0.95D, 0.30D, dir.z * 0.95D);
-        }
-
-        serverLevel.sendParticles(ParticleTypes.CRIT, hitPos.x, hitPos.y, hitPos.z,
-                10, 0.20D, 0.20D, 0.20D, 0.16D);
-        serverLevel.sendParticles(ParticleTypes.ELECTRIC_SPARK, hitPos.x, hitPos.y, hitPos.z,
-                8, 0.18D, 0.18D, 0.18D, 0.14D);
-        serverLevel.sendParticles(ModParticles.VOXEL_DEBRIS.get(), hitPos.x, hitPos.y, hitPos.z,
-                6, 0.18D, 0.18D, 0.18D, 0.18D);
-        serverLevel.playSound(null, hitPos.x, hitPos.y, hitPos.z,
-                SoundEvents.ANVIL_LAND, SoundSource.HOSTILE, 1.35F, 1.18F);
-        serverLevel.playSound(null, hitPos.x, hitPos.y, hitPos.z,
-                SoundEvents.PISTON_EXTEND, SoundSource.HOSTILE, 1.10F, 1.55F);
-        serverLevel.playSound(null, hitPos.x, hitPos.y, hitPos.z,
-                SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 0.85F, 1.42F);
+                SoundEvents.FIREWORK_ROCKET_LARGE_BLAST, SoundSource.HOSTILE,
+                1.4F, 1.35F + this.random.nextFloat() * 0.10F);
     }
 
     @Override
-    public void handleEntityEvent(byte id) {
-        if (id == 61) {
-            this.clientLeftMeleeTicks = 14;
-            return;
-        }
-        if (id == 62) {
-            this.clientRightMeleeTicks = 14;
-            return;
-        }
-        super.handleEntityEvent(id);
-    }
-
-    @Override
-    public void die(DamageSource damageSource) {
-        this.entityData.set(DATA_COMBAT_TARGET_LOCKED, false);
-        super.die(damageSource);
-        if (!this.level().isClientSide && !this.destructionTriggered && this.level() instanceof ServerLevel serverLevel) {
-            this.triggerMechanicalDestruction(serverLevel);
-        }
-    }
-
-    @Override
-    protected void tickDeath() {
-        if (!this.level().isClientSide && !this.isRemoved()) {
-            if (!this.destructionTriggered && this.level() instanceof ServerLevel serverLevel) {
-                this.triggerMechanicalDestruction(serverLevel);
-            }
-            this.remove(Entity.RemovalReason.KILLED);
-        }
-    }
-
-    private void triggerMechanicalDestruction(ServerLevel serverLevel) {
-        this.destructionTriggered = true;
+    protected void onTriggerMechanicalDestruction(ServerLevel serverLevel) {
         this.clearModificationLock();
         this.dropSalvagedWeapons(serverLevel);
         this.entityData.set(DATA_RIGHT_ARM_WEAPON, MechWeaponKind.NONE.id());
@@ -1440,46 +844,15 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
     }
 
     @Override
-    protected SoundEvent getHurtSound(DamageSource damageSource) {
-        return SoundEvents.IRON_GOLEM_HURT;
-    }
-
-    @Nullable
-    @Override
-    protected SoundEvent getDeathSound() {
-        return null;
-    }
-
-    @Override
     public void addAdditionalSaveData(CompoundTag compound) {
         super.addAdditionalSaveData(compound);
-        compound.putInt("Faction", this.getFaction().id());
-        compound.putFloat("RightHeat", this.rightArm.heat);
-        compound.putBoolean("RightOverheated", this.rightArm.overheated);
-        compound.putFloat("LeftHeat", this.leftArm.heat);
-        compound.putBoolean("LeftOverheated", this.leftArm.overheated);
-        this.saveMechWeapons(compound);
+        this.saveCommonMechData(compound);
     }
 
     @Override
     public void readAdditionalSaveData(CompoundTag compound) {
         super.readAdditionalSaveData(compound);
-        if (compound.contains("Faction")) {
-            int id = compound.getInt("Faction");
-            Faction[] values = Faction.values();
-            this.setFaction(id >= 0 && id < values.length ? values[id] : Faction.EMERALD);
-        }
-
-        this.rightArm.heat = Mth.clamp(compound.getFloat("RightHeat"), 0.0F, 100.0F);
-        this.rightArm.overheated = compound.getBoolean("RightOverheated");
-        this.leftArm.heat = Mth.clamp(compound.getFloat("LeftHeat"), 0.0F, 100.0F);
-        this.leftArm.overheated = compound.getBoolean("LeftOverheated");
-        this.entityData.set(DATA_RIGHT_HEAT, this.rightArm.heat);
-        this.entityData.set(DATA_RIGHT_OVERHEATED, this.rightArm.overheated);
-        this.entityData.set(DATA_LEFT_HEAT, this.leftArm.heat);
-        this.entityData.set(DATA_LEFT_OVERHEATED, this.leftArm.overheated);
-
-        this.loadMechWeapons(compound);
+        this.loadCommonMechData(compound);
         this.entityData.set(DATA_RIGHT_ARM_WEAPON, sanitizeSlotKind(this.weaponInventory.getItem(SLOT_RIGHT_ARM), MechSlotType.ARM_WEAPON).id());
         this.entityData.set(DATA_LEFT_ARM_WEAPON, sanitizeSlotKind(this.weaponInventory.getItem(SLOT_LEFT_ARM), MechSlotType.ARM_WEAPON).id());
         this.entityData.set(DATA_SHOULDER_WEAPON, sanitizeSlotKind(this.weaponInventory.getItem(SLOT_LEFT_SHOULDER), MechSlotType.SHOULDER_WEAPON).id());
@@ -1508,221 +881,9 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
         return this.animCache;
     }
 
-    /**
-     * Per-arm state holding server fire-control timers and client animation interpolation.
-     */
-    public static final class ArmRuntime {
-        public final int sideSign; // +1 right arm, -1 left arm
-        public final float minYawDeg;
-        public final float maxYawDeg;
-        public final EntityDataAccessor<Byte> weaponAcc;
-        public final EntityDataAccessor<Boolean> activeAcc;
-        public final EntityDataAccessor<Boolean> firingAcc;
-        public final EntityDataAccessor<Float> relYawAcc;
-        public final EntityDataAccessor<Float> pitchAcc;
-        public final EntityDataAccessor<Float> heatAcc;
-        public final EntityDataAccessor<Boolean> overheatedAcc;
-        public final EntityDataAccessor<Integer> fireSeqAcc;
-        public final EntityDataAccessor<Byte> chainStateAcc;
-        public final EntityDataAccessor<Float> chainRampAcc;
-        public final EntityDataAccessor<Integer> sawTargetIdAcc;
-
-        private float heat = 0.0F;
-        private boolean overheated = false;
-        private int spinUpTicks = 0;
-        private int gatlingAccum = 0;
-        private int cooldownTicks = 0;
-        private int meleeCooldownTicks = 0;
-        private int burstRemaining = 0;
-        private int burstShotDelay = 0;
-        private int soundCooldown = 0;
-        private int spinSoundCooldown = 0;
-        private int targetEntityId = -1;
-        private final ChainfistBehavior.ArmChannel chainChannel;
-
-        private float prevBarrelSpin = 0.0F;
-        private float barrelSpin = 0.0F;
-        private float barrelSpinSpeed = 0.0F;
-        private float prevRelYaw = 0.0F;
-        private float clientRelYaw = 0.0F;
-        private float prevPitch = 0.0F;
-        private float clientPitch = 0.0F;
-        private float prevRecoil = 0.0F;
-        private float recoil = 0.0F;
-        private int lastFireSeq = 0;
-
-        ArmRuntime(
-                int sideSign,
-                float minYawDeg,
-                float maxYawDeg,
-                EntityDataAccessor<Byte> weaponAcc,
-                EntityDataAccessor<Boolean> activeAcc,
-                EntityDataAccessor<Boolean> firingAcc,
-                EntityDataAccessor<Float> relYawAcc,
-                EntityDataAccessor<Float> pitchAcc,
-                EntityDataAccessor<Float> heatAcc,
-                EntityDataAccessor<Boolean> overheatedAcc,
-                EntityDataAccessor<Integer> fireSeqAcc,
-                EntityDataAccessor<Byte> chainStateAcc,
-                EntityDataAccessor<Float> chainRampAcc,
-                EntityDataAccessor<Integer> sawTargetIdAcc,
-                Supplier<SynchedEntityData> dataSupplier,
-                BooleanSupplier chainfistEquippedSupplier
-        ) {
-            this.sideSign = sideSign;
-            this.minYawDeg = minYawDeg;
-            this.maxYawDeg = maxYawDeg;
-            this.weaponAcc = weaponAcc;
-            this.activeAcc = activeAcc;
-            this.firingAcc = firingAcc;
-            this.relYawAcc = relYawAcc;
-            this.pitchAcc = pitchAcc;
-            this.heatAcc = heatAcc;
-            this.overheatedAcc = overheatedAcc;
-            this.fireSeqAcc = fireSeqAcc;
-            this.chainStateAcc = chainStateAcc;
-            this.chainRampAcc = chainRampAcc;
-            this.sawTargetIdAcc = sawTargetIdAcc;
-            this.chainChannel = new ChainfistBehavior.ArmChannel(
-                    sideSign,
-                    chainStateAcc,
-                    chainRampAcc,
-                    sawTargetIdAcc,
-                    fireSeqAcc,
-                    chainfistEquippedSupplier,
-                    () -> this.meleeCooldownTicks,
-                    cd -> this.meleeCooldownTicks = cd,
-                    (active, firing) -> this.setActiveFiring(dataSupplier.get(), active, firing)
-            );
-        }
-
-        public ChainfistBehavior.ArmChannel getChainChannel() {
-            return this.chainChannel;
-        }
-
-        void resetChainfistState(SynchedEntityData data) {
-            this.soundCooldown = 0;
-            this.chainChannel.resetServerState(data);
-        }
-
-        void resetCombatState(SynchedEntityData data) {
-            this.spinUpTicks = 0;
-            this.gatlingAccum = 0;
-            this.burstRemaining = 0;
-            this.burstShotDelay = 0;
-            this.targetEntityId = -1;
-            this.resetChainfistState(data);
-            data.set(this.activeAcc, false);
-            data.set(this.firingAcc, false);
-        }
-
-        void onWeaponSwapped(SynchedEntityData data) {
-            this.heat = 0.0F;
-            this.overheated = false;
-            this.cooldownTicks = 0;
-            this.meleeCooldownTicks = 0;
-            data.set(this.heatAcc, 0.0F);
-            data.set(this.overheatedAcc, false);
-            this.resetCombatState(data);
-        }
-
-        void setActiveFiring(SynchedEntityData data, boolean active, boolean firing) {
-            data.set(this.activeAcc, active);
-            data.set(this.firingAcc, firing);
-        }
-
-        public boolean isActiveClient(SynchedEntityData data) {
-            return data.get(this.activeAcc);
-        }
-
-        public boolean isFiringClient(SynchedEntityData data) {
-            return data.get(this.firingAcc);
-        }
-
-        void tickClient(SynchedEntityData data, MechWeaponKind kind, boolean targetLocked) {
-            this.prevBarrelSpin = this.barrelSpin;
-
-            ChainfistBehavior.tickClientArm(data, this.chainChannel, targetLocked);
-
-            if (kind == MechWeaponKind.ARM_GATLING || kind == MechWeaponKind.ARM_CHAINFIST) {
-                float targetSpeed;
-                if (kind == MechWeaponKind.ARM_CHAINFIST) {
-                    byte chainState = this.chainChannel.getState(data);
-                    float chainRamp = Mth.clamp(this.chainChannel.getRamp(data), 1.0F, ChainfistBehavior.SAW_MAX_RAMP);
-                    targetSpeed = ChainfistBehavior.computeTargetSpinSpeed(chainState, chainRamp, targetLocked);
-                } else {
-                    targetSpeed = data.get(this.firingAcc) ? 1.15F : (data.get(this.activeAcc) ? 0.55F : 0.0F);
-                }
-                if (targetSpeed > 0.0F) {
-                    this.barrelSpinSpeed = Mth.lerp(0.36F, this.barrelSpinSpeed, targetSpeed);
-                } else {
-                    this.barrelSpinSpeed *= 0.88F;
-                    if (this.barrelSpinSpeed < 0.005F) {
-                        this.barrelSpinSpeed = 0.0F;
-                    }
-                }
-                this.barrelSpin = (this.barrelSpin + this.barrelSpinSpeed) % (Mth.TWO_PI * 16.0F);
-            } else {
-                this.barrelSpinSpeed = 0.0F;
-            }
-
-            this.prevRelYaw = this.clientRelYaw;
-            this.prevPitch = this.clientPitch;
-            this.clientRelYaw = Mth.lerp(0.72F, this.clientRelYaw, data.get(this.relYawAcc));
-            this.clientPitch = Mth.lerp(0.72F, this.clientPitch, data.get(this.pitchAcc));
-
-            this.prevRecoil = this.recoil;
-            int seq = data.get(this.fireSeqAcc);
-            boolean newTrigger = seq != this.lastFireSeq;
-            if (newTrigger) {
-                this.lastFireSeq = seq;
-                this.recoil = 1.0F;
-            } else {
-                float decay = switch (kind) {
-                    case ARM_GATLING -> 0.45F;
-                    case ARM_PILE_BUNKER -> 0.09F;
-                    default -> 0.20F;
-                };
-                this.recoil = Math.max(0.0F, this.recoil - decay);
-            }
-        }
-
-        public float getInterpolatedBarrelSpin(float partialTick) {
-            return Mth.lerp(partialTick, this.prevBarrelSpin, this.barrelSpin);
-        }
-
-        public float getInterpolatedRelYaw(float partialTick) {
-            return Mth.lerp(partialTick, this.prevRelYaw, this.clientRelYaw);
-        }
-
-        public float getInterpolatedPitch(float partialTick) {
-            return Mth.lerp(partialTick, this.prevPitch, this.clientPitch);
-        }
-
-        public float getInterpolatedRecoil(float partialTick) {
-            return Mth.lerp(partialTick, this.prevRecoil, this.recoil);
-        }
-    }
-
     private static final class HeavyMechCombatGoal extends Goal {
         private final HeavyMechEntity mech;
-
-        private int missileScanCooldown = 0;
-        private int missilePhaseTimer = 0;
-        private int salvoRemaining = 0;
-        private int salvoFiredCount = 0;
-        private int salvoDelay = 0;
-        private int nextTubeIndex = 0;
-        private int[] plannedSalvoTargetIds = new int[MISSILE_SALVO_SIZE];
-        private final Set<Integer> committedSalvoTargetIds = new LinkedHashSet<>();
-        private final Map<Integer, Integer> firedCountByTargetId = new HashMap<>();
-
-        private int howitzerCooldown = 25;
-        private int antiMaterielCooldown = 20;
-        private int antiMaterielChargeTimer = 0;
-        private int shoulderTargetId = -1;
-        private int heavyMeleeStaggerTicks = 0;
-        private boolean nextBareSwingLeft = true;
+        private final MechMeleeStepState meleeState = new MechMeleeStepState();
 
         HeavyMechCombatGoal(HeavyMechEntity mech) {
             this.mech = mech;
@@ -1766,24 +927,24 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
         public void start() {
             this.mech.rightArm.resetCombatState(this.mech.entityData);
             this.mech.leftArm.resetCombatState(this.mech.entityData);
-            this.antiMaterielChargeTimer = 0;
+            this.mech.leftShoulder.amChargeTimer = 0;
             this.mech.entityData.set(DATA_SHOULDER_CHARGING, false);
         }
 
         @Override
         public void stop() {
             this.mech.getNavigation().stop();
-            this.mech.combatBodyLockActive = false;
+            this.mech.clearCombatBodyLock();
             this.mech.rightArm.resetCombatState(this.mech.entityData);
             this.mech.leftArm.resetCombatState(this.mech.entityData);
-            this.antiMaterielChargeTimer = 0;
+            this.mech.leftShoulder.amChargeTimer = 0;
             this.mech.entityData.set(DATA_SHOULDER_CHARGING, false);
             if (this.mech.level() instanceof ServerLevel serverLevel && this.mech.isMissileLaunchingPhase()) {
-                this.mech.beginMissileStowing(serverLevel, this.salvoFiredCount > 0);
+                this.mech.beginMissileStowing(serverLevel, this.mech.leftShoulder.salvoFiredCount > 0);
             }
-            this.salvoRemaining = 0;
-            this.salvoFiredCount = 0;
-            this.committedSalvoTargetIds.clear();
+            this.mech.leftShoulder.salvoRemaining = 0;
+            this.mech.leftShoulder.salvoFiredCount = 0;
+            this.mech.leftShoulder.committedSalvoTargetIds.clear();
         }
 
         @Override
@@ -1791,23 +952,22 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             if (!(this.mech.level() instanceof ServerLevel serverLevel)) {
                 return;
             }
+            MechShoulderRuntime sh = this.mech.leftShoulder;
             if (this.mech.rightArm.meleeCooldownTicks > 0) {
                 this.mech.rightArm.meleeCooldownTicks--;
             }
             if (this.mech.leftArm.meleeCooldownTicks > 0) {
                 this.mech.leftArm.meleeCooldownTicks--;
             }
-            if (this.heavyMeleeStaggerTicks > 0) {
-                this.heavyMeleeStaggerTicks--;
+            this.meleeState.tickCooldown();
+            if (sh.missileScanCooldown > 0) {
+                sh.missileScanCooldown--;
             }
-            if (this.missileScanCooldown > 0) {
-                this.missileScanCooldown--;
+            if (sh.howitzerCooldown > 0) {
+                sh.howitzerCooldown--;
             }
-            if (this.howitzerCooldown > 0) {
-                this.howitzerCooldown--;
-            }
-            if (this.antiMaterielCooldown > 0) {
-                this.antiMaterielCooldown--;
+            if (sh.amCooldown > 0) {
+                sh.amCooldown--;
             }
 
             LivingEntity primaryTarget = this.mech.getTarget();
@@ -1825,11 +985,11 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             } else if (this.mech.isChainfistFinishingSwing()) {
                 this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
             } else {
-                this.mech.combatBodyLockActive = false;
+                this.mech.clearCombatBodyLock();
             }
 
             // 1. Independent Dual-Arm Melee Dispatch (enabled whenever at least one arm is non-ranged)
-            this.tickMeleeArms(serverLevel, hasPrimary ? primaryTarget : null);
+            this.mech.tickDualMeleeArms(serverLevel, hasPrimary ? primaryTarget : null, this.meleeState);
 
             // 2. Shoulder Missile Salvo Lockout (if missile pod is mid-salvo)
             if (this.mech.isMissileLaunchingPhase()) {
@@ -1843,8 +1003,8 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             // 3. Shoulder Ordnance Selection & Execution
             MechWeaponKind shoulderKind = this.mech.getShoulderWeapon();
             if (shoulderKind == MechWeaponKind.SHOULDER_MISSILE_POD) {
-                if (this.mech.isMissileReady() && this.missileScanCooldown <= 0) {
-                    this.missileScanCooldown = 4;
+                if (this.mech.isMissileReady() && sh.missileScanCooldown <= 0) {
+                    sh.missileScanCooldown = 4;
                     if (this.mech.hasMissileOverheadClearance(serverLevel)) {
                         List<LivingEntity> pool = this.mech.scanMissileTargetPool(serverLevel);
                         if (this.mech.meetsMissileActivationThreshold(pool)) {
@@ -1874,230 +1034,7 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             this.updateMovementStance(primaryTarget);
 
             // 5. Dual-Arm Independent Multi-Target Fire Control
-            this.tickDualArms(serverLevel, primaryTarget);
-        }
-
-        private MechMeleePolicy.MeleeArmStatus toMeleeArmStatus(ArmRuntime arm, MechWeaponKind kind) {
-            boolean activelyExecuting = kind == MechWeaponKind.ARM_CHAINFIST
-                    && arm.chainChannel.isActivelyExecuting(this.mech.entityData);
-            return new MechMeleePolicy.MeleeArmStatus(kind, arm.meleeCooldownTicks, activelyExecuting);
-        }
-
-        private void tickMeleeArms(ServerLevel serverLevel, @Nullable LivingEntity primaryTarget) {
-            if (!this.mech.canUseMeleeSlam()) {
-                return;
-            }
-            MechWeaponKind rightKind = this.mech.getRightArmWeapon();
-            MechWeaponKind leftKind = this.mech.getLeftArmWeapon();
-
-            if (rightKind == MechWeaponKind.NONE && leftKind == MechWeaponKind.NONE) {
-                if (this.mech.rightArm.meleeCooldownTicks <= 0) {
-                    LivingEntity bareTarget = (primaryTarget != null
-                            && this.mech.distanceToSqr(primaryTarget) <= MELEE_AOE_RANGE * MELEE_AOE_RANGE
-                            && CombatFacingGuard.isFacingTarget(this.mech, primaryTarget, 55.0F))
-                            ? primaryTarget
-                            : this.mech.findNearbyFrontMeleeTarget(serverLevel);
-                    if (bareTarget != null) {
-                        this.mech.rightArm.meleeCooldownTicks = MELEE_COOLDOWN_TICKS;
-                        this.mech.executeFanMeleeSlam(serverLevel, this.nextBareSwingLeft);
-                        this.nextBareSwingLeft = !this.nextBareSwingLeft;
-                    }
-                }
-                return;
-            }
-
-            // Phase 1 (High Priority): evaluate all equipped melee weapons first
-            if (rightKind.isMeleeArmWeapon()) {
-                this.tickSingleMeleeArm(serverLevel, this.mech.rightArm, rightKind, this.mech.leftArm, leftKind, primaryTarget);
-            }
-            if (leftKind.isMeleeArmWeapon()) {
-                this.tickSingleMeleeArm(serverLevel, this.mech.leftArm, leftKind, this.mech.rightArm, rightKind, primaryTarget);
-            }
-
-            // Phase 2 (Lowest Priority): bare-hand melee (NONE) unlocks only when all equipped melee weapons are in pure cooldown
-            boolean bareHandUnlocked = MechMeleePolicy.isBareHandUnlocked(
-                    this.toMeleeArmStatus(this.mech.rightArm, rightKind),
-                    this.toMeleeArmStatus(this.mech.leftArm, leftKind)
-            );
-            if (bareHandUnlocked) {
-                if (rightKind == MechWeaponKind.NONE) {
-                    this.tickSingleMeleeArm(serverLevel, this.mech.rightArm, rightKind, this.mech.leftArm, leftKind, primaryTarget);
-                }
-                if (leftKind == MechWeaponKind.NONE) {
-                    this.tickSingleMeleeArm(serverLevel, this.mech.leftArm, leftKind, this.mech.rightArm, rightKind, primaryTarget);
-                }
-            }
-        }
-
-        private void tickSingleMeleeArm(
-                ServerLevel serverLevel,
-                ArmRuntime arm,
-                MechWeaponKind kind,
-                ArmRuntime otherArm,
-                MechWeaponKind otherKind,
-                @Nullable LivingEntity primaryTarget
-        ) {
-            if (arm.soundCooldown > 0 && kind.isMeleeArmWeapon()) {
-                arm.soundCooldown--;
-            }
-            if (kind.isRangedArmWeapon()) {
-                return;
-            }
-            switch (kind) {
-                case ARM_CHAINFIST -> ChainfistBehavior.tickServerArm(serverLevel, this.mech, arm.chainChannel, primaryTarget);
-                case ARM_SEISMIC_HAMMER -> {
-                    if (arm.meleeCooldownTicks > 0 || this.heavyMeleeStaggerTicks > 0) {
-                        return;
-                    }
-                    LivingEntity victim = this.pickMeleeVictim(serverLevel, SEISMIC_HAMMER_RANGE, 70.0F, kind, primaryTarget);
-                    if (victim != null) {
-                        arm.meleeCooldownTicks = SEISMIC_HAMMER_COOLDOWN_TICKS;
-                        this.heavyMeleeStaggerTicks = HEAVY_MELEE_STAGGER_TICKS;
-                        this.mech.executeSeismicHammerSlam(serverLevel, arm, victim);
-                    }
-                }
-                case ARM_PILE_BUNKER -> {
-                    if (arm.meleeCooldownTicks > 0 || this.heavyMeleeStaggerTicks > 0) {
-                        return;
-                    }
-                    LivingEntity victim = this.pickPileBunkerVictim(serverLevel, otherArm, otherKind, primaryTarget);
-                    if (victim != null) {
-                        arm.meleeCooldownTicks = PILE_BUNKER_COOLDOWN_TICKS;
-                        this.heavyMeleeStaggerTicks = HEAVY_MELEE_STAGGER_TICKS;
-                        this.mech.executePileBunkerThrust(serverLevel, arm, victim);
-                    }
-                }
-                case NONE -> {
-                    if (arm.meleeCooldownTicks > 0 || this.heavyMeleeStaggerTicks > 0) {
-                        return;
-                    }
-                    LivingEntity bareTarget = this.pickMeleeVictim(serverLevel, MELEE_AOE_RANGE, 55.0F, kind, primaryTarget);
-                    if (bareTarget != null) {
-                        arm.meleeCooldownTicks = MELEE_COOLDOWN_TICKS;
-                        this.heavyMeleeStaggerTicks = 10;
-                        this.mech.executeFanMeleeSlam(serverLevel, arm.sideSign < 0);
-                    }
-                }
-                default -> {
-                }
-            }
-        }
-
-        private List<LivingEntity> scanMeleeReachTargets(ServerLevel serverLevel, double range, float halfAngleDeg) {
-            Faction myFaction = this.mech.getFaction();
-            double rangeSqr = range * range;
-            AABB box = this.mech.getBoundingBox().inflate(range, 2.0D, range);
-            return serverLevel.getEntitiesOfClass(LivingEntity.class, box, candidate -> {
-                if (candidate == this.mech || !candidate.isAlive() || candidate.isSpectator()) {
-                    return false;
-                }
-                if (!myFaction.isHostileTo(IFactionUnit.resolveFaction(candidate))) {
-                    return false;
-                }
-                double d2 = this.mech.distanceToSqr(candidate);
-                if (d2 > rangeSqr) {
-                    return false;
-                }
-                return d2 <= 1.6D * 1.6D || CombatFacingGuard.isFacingTarget(this.mech, candidate, halfAngleDeg);
-            });
-        }
-
-        @Nullable
-        private LivingEntity pickMeleeVictim(
-                ServerLevel serverLevel,
-                double range,
-                float halfAngleDeg,
-                MechWeaponKind kind,
-                @Nullable LivingEntity primaryTarget
-        ) {
-            List<LivingEntity> candidates = this.scanMeleeReachTargets(serverLevel, range, halfAngleDeg);
-            if (candidates.isEmpty()) {
-                return null;
-            }
-            LivingEntity best = null;
-            double bestScore = -Double.MAX_VALUE;
-            for (LivingEntity c : candidates) {
-                double dist = Math.sqrt(this.mech.distanceToSqr(c));
-                double score = 30.0D - dist * 2.5D;
-                if (kind == MechWeaponKind.ARM_CHAINFIST) {
-                    if (UnitTagHelper.isLight(c)) {
-                        score += 36.0D;
-                    }
-                    if (UnitTagHelper.hasTag(c, UnitTag.BIOLOGICAL)) {
-                        score += 24.0D;
-                    }
-                    if (UnitTagHelper.hasTag(c, UnitTag.INFANTRY)) {
-                        score += 20.0D;
-                    }
-                    if (UnitTagHelper.hasTag(c, UnitTag.ARMORED) || UnitTagHelper.isStructure(c)) {
-                        score -= 22.0D;
-                    }
-                } else if (kind == MechWeaponKind.ARM_SEISMIC_HAMMER) {
-                    if (UnitTagHelper.isStructure(c)) {
-                        score += 65.0D;
-                    } else if (UnitTagHelper.hasTag(c, UnitTag.MASSIVE)) {
-                        score += 55.0D;
-                    } else if (UnitTagHelper.hasTag(c, UnitTag.ARMORED)) {
-                        score += 48.0D;
-                    }
-                }
-                if (c == primaryTarget) {
-                    score += 8.0D;
-                }
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = c;
-                }
-            }
-            return best;
-        }
-
-        @Nullable
-        private LivingEntity pickPileBunkerVictim(
-                ServerLevel serverLevel,
-                ArmRuntime otherArm,
-                MechWeaponKind otherKind,
-                @Nullable LivingEntity primaryTarget
-        ) {
-            List<LivingEntity> candidates = this.scanMeleeReachTargets(serverLevel, PILE_BUNKER_RANGE, 55.0F);
-            if (candidates.isEmpty()) {
-                return null;
-            }
-            LivingEntity bestHighValue = null;
-            double bestHighScore = -Double.MAX_VALUE;
-            LivingEntity nearestFallback = null;
-            double bestFallbackDistSqr = Double.MAX_VALUE;
-
-            for (LivingEntity c : candidates) {
-                boolean isHighValue = UnitTagHelper.hasTag(c, UnitTag.MASSIVE)
-                        || UnitTagHelper.isActivelyShielded(c)
-                        || UnitTagHelper.hasTag(c, UnitTag.ARMORED)
-                        || UnitTagHelper.isStructure(c);
-                double d2 = this.mech.distanceToSqr(c);
-                if (isHighValue) {
-                    double score = (UnitTagHelper.hasTag(c, UnitTag.MASSIVE) ? 80.0D : 0.0D)
-                            + (UnitTagHelper.isActivelyShielded(c) ? 72.0D : 0.0D)
-                            + (UnitTagHelper.hasTag(c, UnitTag.ARMORED) ? 62.0D : 0.0D)
-                            + (UnitTagHelper.isStructure(c) ? 45.0D : 0.0D)
-                            + (c == primaryTarget ? 10.0D : 0.0D)
-                            - Math.sqrt(d2) * 2.0D;
-                    if (score > bestHighScore) {
-                        bestHighScore = score;
-                        bestHighValue = c;
-                    }
-                } else if (d2 < bestFallbackDistSqr) {
-                    bestFallbackDistSqr = d2;
-                    nearestFallback = c;
-                }
-            }
-            if (bestHighValue != null) {
-                return bestHighValue;
-            }
-            // Anti-waste rule: reserve Pile Bunker when only light targets exist and the other arm can handle them
-            boolean otherCanTakeOver = otherKind != MechWeaponKind.NONE
-                    && otherKind != MechWeaponKind.ARM_PILE_BUNKER
-                    && !(otherKind == MechWeaponKind.ARM_GATLING && otherArm.overheated);
-            return otherCanTakeOver ? null : nearestFallback;
+            this.mech.tickDualRangedArms(serverLevel, primaryTarget, false, 55.0D);
         }
 
         private void updateMovementStance(LivingEntity primaryTarget) {
@@ -2111,7 +1048,6 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             boolean leftRanged = leftKind.isRangedArmWeapon();
 
             if (!rightRanged && !leftRanged) {
-                // Pure melee / bare / shield loadout: always close straight into melee reach
                 if (dist > 3.1D) {
                     this.mech.getNavigation().moveTo(primaryTarget, 1.12D);
                 } else {
@@ -2122,7 +1058,6 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
 
             boolean isHybrid = rightRanged ^ leftRanged;
             if (isHybrid && dist <= HYBRID_MELEE_COMMIT_RANGE) {
-                // Hybrid ("1 gun + 1 melee/fist"): hold standoff until enemy closes <= 14 blocks, then charge into melee
                 if (dist > 3.1D) {
                     this.mech.getNavigation().moveTo(primaryTarget, 1.08D);
                 } else {
@@ -2136,7 +1071,6 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
                     || (leftRanged && this.mech.entityData.get(this.mech.leftArm.activeAcc) && !this.mech.leftArm.overheated);
 
             if (!this.mech.canUseMeleeSlam() && dist < Math.max(8.0D, preferredDist * 0.45D) && hasLos) {
-                // Dual ranged loadout lacks melee slam: stop advancing once inside close standoff
                 this.mech.getNavigation().stop();
                 return;
             }
@@ -2165,297 +1099,11 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             return 3.0D;
         }
 
-        private void tickDualArms(ServerLevel serverLevel, LivingEntity primaryTarget) {
-            MechWeaponKind rightKind = this.mech.getRightArmWeapon();
-            MechWeaponKind leftKind = this.mech.getLeftArmWeapon();
-
-            boolean rightRanged = rightKind.isRangedArmWeapon();
-            boolean leftRanged = leftKind.isRangedArmWeapon();
-
-            if (!rightRanged) {
-                if (!rightKind.isMeleeArmWeapon()) {
-                    this.mech.rightArm.resetCombatState(this.mech.entityData);
-                }
-                this.mech.relaxArmGimbal(this.mech.rightArm);
-            }
-            if (!leftRanged) {
-                if (!leftKind.isMeleeArmWeapon()) {
-                    this.mech.leftArm.resetCombatState(this.mech.entityData);
-                }
-                this.mech.relaxArmGimbal(this.mech.leftArm);
-            }
-            if (!rightRanged && !leftRanged) {
-                return;
-            }
-
-            double scanRadius = Math.max(
-                    rightRanged ? rightKind.effectiveRange() : 0.0D,
-                    leftRanged ? leftKind.effectiveRange() : 0.0D
-            );
-            Vec3 bodyFwd = Vec3.directionFromRotation(0.0F, this.mech.yBodyRot).normalize();
-            double coneCos = Math.cos(Math.toRadians(55.0D));
-
-            AABB box = this.mech.getBoundingBox().inflate(scanRadius, 18.0D, scanRadius);
-            List<LivingEntity> pool = serverLevel.getEntitiesOfClass(LivingEntity.class, box, candidate -> {
-                if (candidate == this.mech || !candidate.isAlive() || candidate.isSpectator()) {
-                    return false;
-                }
-                if (!this.mech.getFaction().isHostileTo(IFactionUnit.resolveFaction(candidate))) {
-                    return false;
-                }
-                if (this.mech.distanceToSqr(candidate) > scanRadius * scanRadius) {
-                    return false;
-                }
-                Vec3 horiz = new Vec3(candidate.getX() - this.mech.getX(), 0.0D, candidate.getZ() - this.mech.getZ());
-                if (horiz.lengthSqr() > 1.0E-4D && bodyFwd.dot(horiz.normalize()) < coneCos) {
-                    return false;
-                }
-                return this.mech.getSensing().hasLineOfSight(candidate);
-            });
-
-            if (primaryTarget.isAlive() && this.mech.getSensing().hasLineOfSight(primaryTarget) && !pool.contains(primaryTarget)) {
-                pool.add(primaryTarget);
-            }
-
-            // Acquire shorter-range arm first (or right arm on tie) so second arm splits onto flanking targets when multiple enemies exist
-            ArmRuntime firstArm;
-            MechWeaponKind firstKind;
-            ArmRuntime secondArm;
-            MechWeaponKind secondKind;
-            if (rightRanged && (!leftRanged || rightKind.effectiveRange() <= leftKind.effectiveRange())) {
-                firstArm = this.mech.rightArm;
-                firstKind = rightKind;
-                secondArm = this.mech.leftArm;
-                secondKind = leftKind;
-            } else {
-                firstArm = this.mech.leftArm;
-                firstKind = leftKind;
-                secondArm = this.mech.rightArm;
-                secondKind = rightKind;
-            }
-
-            LivingEntity firstTarget = firstKind.isRangedArmWeapon()
-                    ? this.pickArmTarget(firstArm, firstKind, pool, -1)
-                    : null;
-            int claimedId = firstTarget != null ? firstTarget.getId() : -1;
-            LivingEntity secondTarget = secondKind.isRangedArmWeapon()
-                    ? this.pickArmTarget(secondArm, secondKind, pool, claimedId)
-                    : null;
-
-            this.tickSingleArm(serverLevel, firstArm, firstKind, firstTarget);
-            this.tickSingleArm(serverLevel, secondArm, secondKind, secondTarget);
-        }
-
-        @Nullable
-        private LivingEntity pickArmTarget(ArmRuntime arm, MechWeaponKind kind, List<LivingEntity> pool, int claimedTargetId) {
-            if (pool.isEmpty()) {
-                return null;
-            }
-            double maxRangeSqr = kind.effectiveRange() * kind.effectiveRange();
-            LivingEntity best = null;
-            double bestScore = -Double.MAX_VALUE;
-
-            for (LivingEntity candidate : pool) {
-                double distSqr = this.mech.distanceToSqr(candidate);
-                if (distSqr > maxRangeSqr) {
-                    continue;
-                }
-                Vec3 gimbalPos = this.mech.getArmGimbalPos(arm);
-                Vec3 delta = candidate.getBoundingBox().getCenter().subtract(gimbalPos);
-                float worldYaw = (float) (Mth.atan2(-delta.x, delta.z) * Mth.RAD_TO_DEG);
-                float relYaw = Mth.wrapDegrees(worldYaw - this.mech.yBodyRot);
-                if (relYaw < arm.minYawDeg - 5.0F || relYaw > arm.maxYawDeg + 5.0F) {
-                    continue;
-                }
-
-                double dist = Math.sqrt(distSqr);
-                double score = 50.0D - dist * 1.1D;
-                ShellStats armStats = kind.primaryShellStats();
-                float dmgMult = armStats != null ? armStats.damageProfile().computeMultiplier(candidate) : 1.0F;
-                if (dmgMult <= 0.15F) {
-                    // Non-siege arm guns deal only 10% damage to structures; keep structures as strict fallback
-                    score -= 160.0D;
-                } else {
-                    if (UnitTagHelper.isLight(candidate)) {
-                        score += 36.0D;
-                    }
-                    if (UnitTagHelper.isAir(candidate) && kind != MechWeaponKind.ARM_SHOTGUN) {
-                        score += 32.0D;
-                    } else if (UnitTagHelper.hasTag(candidate, UnitTag.INFANTRY)) {
-                        score += 22.0D;
-                    }
-                    if (UnitTagHelper.hasTag(candidate, UnitTag.ARMORED)) {
-                        score -= 12.0D;
-                    }
-                }
-                // Side-matching bias (+relYaw = right, -relYaw = left)
-                boolean matchesSide = arm.sideSign > 0 ? relYaw >= -3.0F : relYaw <= 3.0F;
-                score += matchesSide ? 18.0D : -8.0D;
-                // Sticky target hysteresis
-                if (candidate.getId() == arm.targetEntityId) {
-                    score += 12.0D;
-                }
-                // Encourage independent multi-target splitting while allowing overlap onto a lone threat
-                if (claimedTargetId != -1 && candidate.getId() == claimedTargetId) {
-                    score -= 42.0D;
-                }
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = candidate;
-                }
-            }
-            return best;
-        }
-
-        private void tickSingleArm(
-                ServerLevel serverLevel,
-                ArmRuntime arm,
-                MechWeaponKind kind,
-                @Nullable LivingEntity target
-        ) {
-            if (arm.cooldownTicks > 0) {
-                arm.cooldownTicks--;
-            }
-            if (arm.soundCooldown > 0) {
-                arm.soundCooldown--;
-            }
-            if (arm.spinSoundCooldown > 0) {
-                arm.spinSoundCooldown--;
-            }
-
-            if (!kind.isRangedArmWeapon()) {
-                if (!kind.isMeleeArmWeapon()) {
-                    arm.resetCombatState(this.mech.entityData);
-                }
-                this.mech.relaxArmGimbal(arm);
-                return;
-            }
-
-            if (target == null || !target.isAlive()) {
-                arm.resetCombatState(this.mech.entityData);
-                this.mech.relaxArmGimbal(arm);
-                return;
-            }
-
-            arm.targetEntityId = target.getId();
-            Vec3 gimbalPos = this.mech.getArmGimbalPos(arm);
-            Vec3 delta = target.getBoundingBox().getCenter().subtract(gimbalPos);
-            double horizDist = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
-            float desiredWorldYaw = (float) (Mth.atan2(-delta.x, delta.z) * Mth.RAD_TO_DEG);
-            float desiredRelYaw = Mth.wrapDegrees(desiredWorldYaw - this.mech.yBodyRot);
-            float clampedRelYaw = Mth.clamp(desiredRelYaw, arm.minYawDeg, arm.maxYawDeg);
-            float desiredPitch = Mth.clamp(
-                    (float) (-Mth.atan2(delta.y, Math.max(1.0E-4D, horizDist)) * Mth.RAD_TO_DEG),
-                    -42.0F,
-                    38.0F
-            );
-
-            float nextRelYaw = Mth.approachDegrees(this.mech.entityData.get(arm.relYawAcc), clampedRelYaw, 15.0F);
-            float nextPitch = Mth.approachDegrees(this.mech.entityData.get(arm.pitchAcc), desiredPitch, 15.0F);
-            this.mech.entityData.set(arm.relYawAcc, nextRelYaw);
-            this.mech.entityData.set(arm.pitchAcc, nextPitch);
-
-            boolean gimbalAligned = Math.abs(Mth.wrapDegrees(desiredRelYaw - nextRelYaw)) <= 8.5F
-                    && Math.abs(desiredPitch - nextPitch) <= 8.5F;
-
-            switch (kind) {
-                case ARM_GATLING -> this.tickArmGatling(serverLevel, arm, gimbalAligned, target);
-                case ARM_SHOTGUN -> this.tickArmShotgun(serverLevel, arm, gimbalAligned, target);
-                case ARM_BURST_RIFLE -> this.tickArmBurstRifle(serverLevel, arm, gimbalAligned, target);
-                default -> arm.resetCombatState(this.mech.entityData);
-            }
-        }
-
-        private void tickArmGatling(ServerLevel serverLevel, ArmRuntime arm, boolean gimbalAligned, LivingEntity target) {
-            if (arm.overheated) {
-                arm.spinUpTicks = 0;
-                arm.gatlingAccum = 0;
-                arm.setActiveFiring(this.mech.entityData, false, false);
-                return;
-            }
-
-            this.mech.entityData.set(arm.activeAcc, true);
-            if (arm.spinUpTicks < GATLING_SPINUP_TICKS || !gimbalAligned) {
-                if (arm.spinUpTicks < GATLING_SPINUP_TICKS) {
-                    arm.spinUpTicks++;
-                }
-                this.mech.entityData.set(arm.firingAcc, false);
-                if (arm.spinSoundCooldown <= 0) {
-                    arm.spinSoundCooldown = 4;
-                    serverLevel.playSound(null, this.mech.getX(), this.mech.getY() + 1.6D, this.mech.getZ(),
-                            SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.HOSTILE, 0.32F, 1.70F);
-                }
-                if (arm.spinUpTicks >= GATLING_SPINUP_TICKS) {
-                    arm.gatlingAccum = GATLING_ACCUM_DENOM;
-                }
-                return;
-            }
-
-            this.mech.entityData.set(arm.firingAcc, true);
-            arm.gatlingAccum += GATLING_ACCUM_NUM;
-            if (arm.gatlingAccum >= GATLING_ACCUM_DENOM) {
-                arm.gatlingAccum -= GATLING_ACCUM_DENOM;
-                this.mech.fireArmGatlingRound(serverLevel, arm, target);
-
-                if (arm.soundCooldown <= 0) {
-                    arm.soundCooldown = 2;
-                    Vec3 muzzle = this.mech.getArmMuzzlePos(arm, MechWeaponKind.ARM_GATLING);
-                    serverLevel.playSound(null, muzzle.x, muzzle.y, muzzle.z,
-                            SoundEvents.FIREWORK_ROCKET_BLAST, SoundSource.HOSTILE, 1.15F, 1.28F + this.mech.getRandom().nextFloat() * 0.14F);
-                    serverLevel.playSound(null, muzzle.x, muzzle.y, muzzle.z,
-                            SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 0.30F, 1.90F);
-                }
-
-                if (arm.overheated) {
-                    arm.spinUpTicks = 0;
-                    arm.gatlingAccum = 0;
-                    arm.setActiveFiring(this.mech.entityData, false, false);
-                }
-            }
-        }
-
-        private void tickArmShotgun(ServerLevel serverLevel, ArmRuntime arm, boolean gimbalAligned, LivingEntity target) {
-            if (!gimbalAligned || arm.cooldownTicks > 0) {
-                arm.setActiveFiring(this.mech.entityData, true, false);
-                return;
-            }
-            arm.setActiveFiring(this.mech.entityData, true, true);
-            this.mech.fireArmShotgunBlast(serverLevel, arm, target);
-            arm.cooldownTicks = SHOTGUN_COOLDOWN_TICKS;
-        }
-
-        private void tickArmBurstRifle(ServerLevel serverLevel, ArmRuntime arm, boolean gimbalAligned, LivingEntity target) {
-            if (arm.burstRemaining > 0) {
-                if (arm.burstShotDelay > 0) {
-                    arm.burstShotDelay--;
-                    arm.setActiveFiring(this.mech.entityData, true, true);
-                    return;
-                }
-                arm.setActiveFiring(this.mech.entityData, true, true);
-                this.mech.fireArmBurstRound(serverLevel, arm, target);
-                arm.burstRemaining--;
-                if (arm.burstRemaining > 0) {
-                    arm.burstShotDelay = BURST_SHOT_INTERVAL_TICKS;
-                } else {
-                    arm.cooldownTicks = BURST_CYCLE_COOLDOWN_TICKS;
-                }
-                return;
-            }
-
-            if (gimbalAligned && arm.cooldownTicks <= 0) {
-                arm.burstRemaining = BURST_SHOT_COUNT - 1;
-                arm.burstShotDelay = BURST_SHOT_INTERVAL_TICKS;
-                arm.setActiveFiring(this.mech.entityData, true, true);
-                this.mech.fireArmBurstRound(serverLevel, arm, target);
-            } else {
-                arm.setActiveFiring(this.mech.entityData, true, false);
-            }
-        }
-
         private void tickShoulderHowitzer(ServerLevel serverLevel, @Nullable LivingEntity primaryTarget) {
+            MechShoulderRuntime sh = this.mech.leftShoulder;
             LivingEntity target = this.pickHowitzerTarget(serverLevel, primaryTarget);
             if (target == null) {
-                this.mech.relaxShoulderGimbal();
+                sh.relaxGimbal(this.mech.entityData);
                 return;
             }
 
@@ -2468,14 +1116,8 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
 
             ShellStats stats = ShellStats.MECH_SHOULDER_HOWITZER_SHELL;
             BallisticsMath.AimSolution sol = BallisticsMath.solveParabolicAim(
-                    pivot,
-                    targetCenter,
-                    targetVel,
-                    stats.speedOrRange(),
-                    stats.gravity(),
-                    stats.drag(),
-                    HOWITZER_MIN_PITCH_DEG,
-                    HOWITZER_MAX_PITCH_DEG
+                    pivot, targetCenter, targetVel, stats.speedOrRange(), stats.gravity(), stats.drag(),
+                    HOWITZER_MIN_PITCH_DEG, HOWITZER_MAX_PITCH_DEG
             );
             float clampedRelYaw = Mth.clamp(Mth.wrapDegrees(sol.yawDeg() - this.mech.yBodyRot), -HOWITZER_MAX_REL_YAW_DEG, HOWITZER_MAX_REL_YAW_DEG);
             float nextYaw = Mth.approachDegrees(this.mech.getShoulderRelYaw(), clampedRelYaw, 8.0F);
@@ -2485,18 +1127,18 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
 
             boolean aligned = Math.abs(Mth.wrapDegrees(clampedRelYaw - nextYaw)) <= 5.0F
                     && Math.abs(sol.pitchDeg() - nextPitch) <= 5.0F;
-            if (aligned && this.howitzerCooldown <= 0) {
+            if (aligned && sh.howitzerCooldown <= 0) {
                 Vec3 dir = this.mech.getShoulderAimDirection();
                 if (!hasColliderBlock(serverLevel, pivot.add(dir.scale(0.6D)), pivot.add(dir.scale(2.8D)))) {
-                    this.mech.fireShoulderHowitzer(serverLevel);
-                    this.howitzerCooldown = HOWITZER_COOLDOWN_TICKS;
+                    this.mech.fireShoulderHowitzer(serverLevel, target);
+                    sh.howitzerCooldown = HOWITZER_COOLDOWN_TICKS;
                 }
             }
         }
 
         @Nullable
         private LivingEntity pickHowitzerTarget(ServerLevel serverLevel, @Nullable LivingEntity primaryTarget) {
-            Vec3 bodyFwd = Vec3.directionFromRotation(0.0F, this.mech.yBodyRot).normalize();
+            Vec3 bodyFwd = this.mech.getHorizontalForward();
             double sectorCos = Math.cos(Math.toRadians(75.0D));
             Faction myFaction = this.mech.getFaction();
             double splashRadius = ShellStats.MECH_SHOULDER_HOWITZER_SHELL.explosionRadius();
@@ -2526,20 +1168,14 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
                     continue;
                 }
                 int denseClusterCount = AoETargetingHelper.countHostileUnitsInRadius(
-                        c,
-                        allHostileGround,
-                        AoETargetingHelper.NON_HEAVY_CLUSTER_RADIUS_SQR
+                        c, allHostileGround, AoETargetingHelper.NON_HEAVY_CLUSTER_RADIUS_SQR
                 );
                 if (!AoETargetingHelper.isQualifiedAoETarget(c, denseClusterCount)) {
                     continue;
                 }
                 int splashNeighbors = Math.max(
                         0,
-                        AoETargetingHelper.countHostileUnitsInRadius(
-                                c,
-                                allHostileGround,
-                                splashRadius * splashRadius
-                        ) - 1
+                        AoETargetingHelper.countHostileUnitsInRadius(c, allHostileGround, splashRadius * splashRadius) - 1
                 );
                 int denseNeighbors = Math.max(0, denseClusterCount - 1);
                 double score = splashNeighbors * 28.0D
@@ -2558,11 +1194,12 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
         }
 
         private void tickShoulderAntiMateriel(ServerLevel serverLevel, @Nullable LivingEntity primaryTarget) {
+            MechShoulderRuntime sh = this.mech.leftShoulder;
             LivingEntity target = this.pickAntiMaterielTarget(serverLevel, primaryTarget);
             if (target == null) {
-                this.antiMaterielChargeTimer = 0;
+                sh.amChargeTimer = 0;
                 this.mech.entityData.set(DATA_SHOULDER_CHARGING, false);
-                this.mech.relaxShoulderGimbal();
+                sh.relaxGimbal(this.mech.entityData);
                 return;
             }
 
@@ -2573,8 +1210,7 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             float desiredRelYaw = Mth.clamp(Mth.wrapDegrees(worldYaw - this.mech.yBodyRot), -AM_MAX_REL_YAW_DEG, AM_MAX_REL_YAW_DEG);
             float desiredPitch = Mth.clamp(
                     (float) (-Mth.atan2(delta.y, Math.max(1.0E-4D, horizDist)) * Mth.RAD_TO_DEG),
-                    AM_MIN_PITCH_DEG,
-                    AM_MAX_PITCH_DEG
+                    AM_MIN_PITCH_DEG, AM_MAX_PITCH_DEG
             );
 
             float nextYaw = Mth.approachDegrees(this.mech.getShoulderRelYaw(), desiredRelYaw, 11.0F);
@@ -2584,34 +1220,35 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
 
             boolean aligned = Math.abs(Mth.wrapDegrees(desiredRelYaw - nextYaw)) <= 4.0F
                     && Math.abs(desiredPitch - nextPitch) <= 4.0F;
-            if (!aligned || this.antiMaterielCooldown > 0) {
-                this.antiMaterielChargeTimer = 0;
+            if (!aligned || sh.amCooldown > 0) {
+                sh.amChargeTimer = 0;
                 this.mech.entityData.set(DATA_SHOULDER_CHARGING, false);
                 return;
             }
 
             this.mech.entityData.set(DATA_SHOULDER_CHARGING, true);
-            if (this.antiMaterielChargeTimer == 0) {
+            if (sh.amChargeTimer == 0) {
                 serverLevel.playSound(null, pivot.x, pivot.y, pivot.z,
                         SoundEvents.BEACON_ACTIVATE, SoundSource.HOSTILE, 0.75F, 1.85F);
             }
-            if (this.antiMaterielChargeTimer % 2 == 0) {
+            if (sh.amChargeTimer % 2 == 0) {
                 Vec3 muzzle = pivot.add(this.mech.getShoulderAimDirection().scale(1.5625D));
                 serverLevel.sendParticles(ParticleTypes.ELECTRIC_SPARK, muzzle.x, muzzle.y, muzzle.z,
                         2, 0.06D, 0.06D, 0.06D, 0.03D);
             }
-            this.antiMaterielChargeTimer++;
-            if (this.antiMaterielChargeTimer >= AM_CHARGE_TICKS) {
-                this.antiMaterielChargeTimer = 0;
+            sh.amChargeTimer++;
+            if (sh.amChargeTimer >= AM_CHARGE_TICKS) {
+                sh.amChargeTimer = 0;
                 this.mech.entityData.set(DATA_SHOULDER_CHARGING, false);
-                this.mech.fireShoulderAntiMateriel(serverLevel);
-                this.antiMaterielCooldown = AM_COOLDOWN_TICKS;
+                this.mech.fireShoulderAntiMateriel(serverLevel, target);
+                sh.amCooldown = AM_COOLDOWN_TICKS;
             }
         }
 
         @Nullable
         private LivingEntity pickAntiMaterielTarget(ServerLevel serverLevel, @Nullable LivingEntity primaryTarget) {
-            Vec3 bodyFwd = Vec3.directionFromRotation(0.0F, this.mech.yBodyRot).normalize();
+            MechShoulderRuntime sh = this.mech.leftShoulder;
+            Vec3 bodyFwd = this.mech.getHorizontalForward();
             double sectorCos = Math.cos(Math.toRadians(65.0D));
             AABB scanBox = this.mech.getBoundingBox().inflate(AM_MAX_RANGE, 24.0D, AM_MAX_RANGE);
             List<LivingEntity> candidates = serverLevel.getEntitiesOfClass(LivingEntity.class, scanBox, c -> {
@@ -2645,7 +1282,7 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
                         + (isShielded ? 55.0D : 0.0D)
                         + (UnitTagHelper.isAir(c) ? 25.0D : 0.0D)
                         + c.getMaxHealth() * 0.25D
-                        + (c.getId() == this.shoulderTargetId ? 15.0D : 0.0D)
+                        + (c.getId() == sh.targetId ? 15.0D : 0.0D)
                         + (c == primaryTarget ? 6.0D : 0.0D)
                         - Math.sqrt(this.mech.distanceToSqr(c)) * 0.30D;
                 if (score > bestScore) {
@@ -2654,33 +1291,36 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
                 }
             }
             if (best != null) {
-                this.shoulderTargetId = best.getId();
+                sh.targetId = best.getId();
             }
             return best;
         }
 
         private void commitSalvoPlan(List<LivingEntity> qualifiedPool) {
-            this.plannedSalvoTargetIds = this.mech.allocateSixSalvoTargets(qualifiedPool);
-            this.committedSalvoTargetIds.clear();
+            MechShoulderRuntime sh = this.mech.leftShoulder;
+            sh.plannedSalvoTargetIds = this.mech.allocateSixSalvoTargets(qualifiedPool);
+            sh.committedSalvoTargetIds.clear();
             for (LivingEntity candidate : qualifiedPool) {
-                this.committedSalvoTargetIds.add(candidate.getId());
+                sh.committedSalvoTargetIds.add(candidate.getId());
             }
         }
 
         private void abortPreFireSalvo(ServerLevel serverLevel) {
-            this.salvoRemaining = 0;
-            this.salvoFiredCount = 0;
-            this.committedSalvoTargetIds.clear();
+            MechShoulderRuntime sh = this.mech.leftShoulder;
+            sh.salvoRemaining = 0;
+            sh.salvoFiredCount = 0;
+            sh.committedSalvoTargetIds.clear();
             this.mech.beginMissileStowing(serverLevel, false);
         }
 
         private void beginMissileSalvo(ServerLevel serverLevel, List<LivingEntity> pool) {
+            MechShoulderRuntime sh = this.mech.leftShoulder;
             this.commitSalvoPlan(pool);
-            this.firedCountByTargetId.clear();
-            this.salvoFiredCount = 0;
-            this.nextTubeIndex = 0;
-            this.salvoRemaining = MISSILE_SALVO_SIZE;
-            this.missilePhaseTimer = MISSILE_OPEN_TICKS;
+            sh.firedCountByTargetId.clear();
+            sh.salvoFiredCount = 0;
+            sh.nextTubeIndex = 0;
+            sh.salvoRemaining = MISSILE_SALVO_SIZE;
+            sh.missilePhaseTimer = MISSILE_OPEN_TICKS;
             this.mech.entityData.set(DATA_MISSILE_PHASE, MISSILE_PHASE_OPENING);
             this.mech.rightArm.resetCombatState(this.mech.entityData);
             this.mech.leftArm.resetCombatState(this.mech.entityData);
@@ -2691,8 +1331,9 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
 
         @Nullable
         private LivingEntity resolveSalvoFocusTarget(ServerLevel serverLevel) {
-            int tube = Mth.clamp(this.nextTubeIndex, 0, MISSILE_SALVO_SIZE - 1);
-            Entity planned = serverLevel.getEntity(this.plannedSalvoTargetIds[tube]);
+            MechShoulderRuntime sh = this.mech.leftShoulder;
+            int tube = Mth.clamp(sh.nextTubeIndex, 0, MISSILE_SALVO_SIZE - 1);
+            Entity planned = serverLevel.getEntity(sh.plannedSalvoTargetIds[tube]);
             if (planned instanceof LivingEntity living && living.isAlive() && !living.isSpectator()) {
                 return living;
             }
@@ -2700,8 +1341,8 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             if (!livePool.isEmpty()) {
                 return livePool.get(0);
             }
-            if (this.salvoFiredCount > 0) {
-                for (int committedId : this.committedSalvoTargetIds) {
+            if (sh.salvoFiredCount > 0) {
+                for (int committedId : sh.committedSalvoTargetIds) {
                     Entity committed = serverLevel.getEntity(committedId);
                     if (committed instanceof LivingEntity living && living.isAlive() && !living.isSpectator()) {
                         return living;
@@ -2713,9 +1354,10 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
 
         @Nullable
         private LivingEntity resolveOrReplaceTubeTarget(ServerLevel serverLevel, int tubeIdx) {
-            Vec3 podFwd = Vec3.directionFromRotation(0.0F, this.mech.yBodyRot).normalize();
+            MechShoulderRuntime sh = this.mech.leftShoulder;
+            Vec3 podFwd = this.mech.getHorizontalForward();
             Vec3 apexPos = this.mech.getMissileApexPos();
-            Entity planned = serverLevel.getEntity(this.plannedSalvoTargetIds[tubeIdx]);
+            Entity planned = serverLevel.getEntity(sh.plannedSalvoTargetIds[tubeIdx]);
             if (planned instanceof LivingEntity living
                     && this.mech.isValidMissileCandidate(serverLevel, podFwd, apexPos, living)) {
                 return living;
@@ -2723,12 +1365,12 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             List<LivingEntity> livePool = this.mech.scanMissileTargetPool(serverLevel);
             if (!livePool.isEmpty()) {
                 return livePool.stream()
-                        .min(Comparator.comparingInt((LivingEntity e) -> this.firedCountByTargetId.getOrDefault(e.getId(), 0)))
+                        .min(Comparator.comparingInt((LivingEntity e) -> sh.firedCountByTargetId.getOrDefault(e.getId(), 0)))
                         .orElse(livePool.get(0));
             }
-            if (this.salvoFiredCount > 0) {
+            if (sh.salvoFiredCount > 0) {
                 List<LivingEntity> committedPool = new ArrayList<>();
-                for (int committedId : this.committedSalvoTargetIds) {
+                for (int committedId : sh.committedSalvoTargetIds) {
                     Entity committed = serverLevel.getEntity(committedId);
                     if (committed instanceof LivingEntity living
                             && this.mech.isValidMissileCandidate(serverLevel, podFwd, apexPos, living)) {
@@ -2737,7 +1379,7 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
                 }
                 if (!committedPool.isEmpty()) {
                     return committedPool.stream()
-                            .min(Comparator.comparingInt((LivingEntity e) -> this.firedCountByTargetId.getOrDefault(e.getId(), 0)))
+                            .min(Comparator.comparingInt((LivingEntity e) -> sh.firedCountByTargetId.getOrDefault(e.getId(), 0)))
                             .orElse(committedPool.get(0));
                 }
             }
@@ -2745,6 +1387,7 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
         }
 
         private void tickMissileLifecycle(ServerLevel serverLevel, byte phase) {
+            MechShoulderRuntime sh = this.mech.leftShoulder;
             switch (phase) {
                 case MISSILE_PHASE_OPENING -> {
                     if (!this.mech.hasMissileOverheadClearance(serverLevel)) {
@@ -2756,11 +1399,11 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
                         this.abortPreFireSalvo(serverLevel);
                         return;
                     }
-                    this.missilePhaseTimer--;
-                    if (this.missilePhaseTimer <= 0) {
+                    sh.missilePhaseTimer--;
+                    if (sh.missilePhaseTimer <= 0) {
                         this.commitSalvoPlan(livePool);
                         this.mech.entityData.set(DATA_MISSILE_PHASE, MISSILE_PHASE_ELEVATING);
-                        this.missilePhaseTimer = MISSILE_ELEVATE_TICKS;
+                        sh.missilePhaseTimer = MISSILE_ELEVATE_TICKS;
                         serverLevel.playSound(null, this.mech.getX(), this.mech.getY() + 2.6D, this.mech.getZ(),
                                 SoundEvents.PISTON_EXTEND, SoundSource.HOSTILE, 0.90F, 1.15F);
                     }
@@ -2775,18 +1418,18 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
                         this.abortPreFireSalvo(serverLevel);
                         return;
                     }
-                    this.missilePhaseTimer--;
-                    if (this.missilePhaseTimer <= 0) {
+                    sh.missilePhaseTimer--;
+                    if (sh.missilePhaseTimer <= 0) {
                         this.commitSalvoPlan(livePool);
                         this.mech.entityData.set(DATA_MISSILE_PHASE, MISSILE_PHASE_FIRING);
-                        this.salvoRemaining = MISSILE_SALVO_SIZE;
-                        this.salvoFiredCount = 0;
-                        this.salvoDelay = 2;
-                        this.nextTubeIndex = 0;
+                        sh.salvoRemaining = MISSILE_SALVO_SIZE;
+                        sh.salvoFiredCount = 0;
+                        sh.salvoDelay = 2;
+                        sh.nextTubeIndex = 0;
                     }
                 }
                 case MISSILE_PHASE_FIRING -> {
-                    if (this.salvoFiredCount == 0) {
+                    if (sh.salvoFiredCount == 0) {
                         if (!this.mech.hasMissileOverheadClearance(serverLevel)) {
                             this.abortPreFireSalvo(serverLevel);
                             return;
@@ -2796,50 +1439,50 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
                             this.abortPreFireSalvo(serverLevel);
                             return;
                         }
-                        if (this.salvoDelay > 0) {
-                            this.salvoDelay--;
+                        if (sh.salvoDelay > 0) {
+                            sh.salvoDelay--;
                             return;
                         }
                         this.commitSalvoPlan(livePool);
-                        LivingEntity tubeTarget = this.resolveOrReplaceTubeTarget(serverLevel, this.nextTubeIndex);
+                        LivingEntity tubeTarget = this.resolveOrReplaceTubeTarget(serverLevel, sh.nextTubeIndex);
                         if (tubeTarget == null) {
                             this.abortPreFireSalvo(serverLevel);
                             return;
                         }
                         this.mech.triggerAnim("missile_controller", "missile_salvo");
-                        this.mech.launchSalvoMissile(serverLevel, tubeTarget, this.nextTubeIndex);
-                        this.salvoFiredCount++;
-                        this.firedCountByTargetId.merge(tubeTarget.getId(), 1, Integer::sum);
-                        this.nextTubeIndex = (this.nextTubeIndex + 1) % MISSILE_SALVO_SIZE;
-                        this.salvoRemaining--;
-                        this.salvoDelay = MISSILE_INTERVAL_TICKS;
+                        this.mech.launchSalvoMissile(serverLevel, tubeTarget, sh.nextTubeIndex);
+                        sh.salvoFiredCount++;
+                        sh.firedCountByTargetId.merge(tubeTarget.getId(), 1, Integer::sum);
+                        sh.nextTubeIndex = (sh.nextTubeIndex + 1) % MISSILE_SALVO_SIZE;
+                        sh.salvoRemaining--;
+                        sh.salvoDelay = MISSILE_INTERVAL_TICKS;
                         return;
                     }
-                    if (this.salvoDelay > 0) {
-                        this.salvoDelay--;
-                    } else if (this.salvoRemaining > 0) {
-                        LivingEntity tubeTarget = this.resolveOrReplaceTubeTarget(serverLevel, this.nextTubeIndex);
+                    if (sh.salvoDelay > 0) {
+                        sh.salvoDelay--;
+                    } else if (sh.salvoRemaining > 0) {
+                        LivingEntity tubeTarget = this.resolveOrReplaceTubeTarget(serverLevel, sh.nextTubeIndex);
                         if (tubeTarget == null) {
-                            this.salvoRemaining = 0;
-                            this.committedSalvoTargetIds.clear();
+                            sh.salvoRemaining = 0;
+                            sh.committedSalvoTargetIds.clear();
                             this.mech.beginMissileStowing(serverLevel, true);
                             return;
                         }
-                        this.mech.launchSalvoMissile(serverLevel, tubeTarget, this.nextTubeIndex);
-                        this.salvoFiredCount++;
-                        this.firedCountByTargetId.merge(tubeTarget.getId(), 1, Integer::sum);
-                        this.nextTubeIndex = (this.nextTubeIndex + 1) % MISSILE_SALVO_SIZE;
-                        this.salvoRemaining--;
-                        this.salvoDelay = MISSILE_INTERVAL_TICKS;
-                        if (this.salvoRemaining <= 0) {
-                            this.committedSalvoTargetIds.clear();
+                        this.mech.launchSalvoMissile(serverLevel, tubeTarget, sh.nextTubeIndex);
+                        sh.salvoFiredCount++;
+                        sh.firedCountByTargetId.merge(tubeTarget.getId(), 1, Integer::sum);
+                        sh.nextTubeIndex = (sh.nextTubeIndex + 1) % MISSILE_SALVO_SIZE;
+                        sh.salvoRemaining--;
+                        sh.salvoDelay = MISSILE_INTERVAL_TICKS;
+                        if (sh.salvoRemaining <= 0) {
+                            sh.committedSalvoTargetIds.clear();
                             this.mech.beginMissileStowing(serverLevel, true);
                         }
                     }
                 }
                 default -> {
-                    this.committedSalvoTargetIds.clear();
-                    this.mech.beginMissileStowing(serverLevel, this.salvoFiredCount > 0);
+                    sh.committedSalvoTargetIds.clear();
+                    this.mech.beginMissileStowing(serverLevel, sh.salvoFiredCount > 0);
                 }
             }
         }

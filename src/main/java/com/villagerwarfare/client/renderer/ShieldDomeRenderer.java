@@ -4,8 +4,8 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import com.villagerwarfare.combat.IShieldFieldProjector;
 import com.villagerwarfare.combat.ShieldFieldHelper;
-import com.villagerwarfare.entity.mech.AbstractModularMechEntity;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -20,11 +20,14 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
 
 /**
- * Shared world-space translucent energy dome renderer for any {@link AbstractModularMechEntity}
- * equipped with a Shoulder Shield Generator, rendered after block entities with depth write OFF
+ * Shared world-space translucent energy dome renderer for any {@link IShieldFieldProjector}
+ * equipped with an active energy shield generator, rendered after block entities with depth write OFF
  * so units inside the 5.0-block dome never vanish or become occluded.
  */
 public final class ShieldDomeRenderer {
+    private record ActiveDome(Entity entity, IShieldFieldProjector projector) {
+    }
+
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
             return;
@@ -37,16 +40,16 @@ public final class ShieldDomeRenderer {
 
         float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         Frustum frustum = event.getFrustum();
-        List<AbstractModularMechEntity> activeDomes = null;
+        List<ActiveDome> activeDomes = null;
         for (Entity entity : level.entitiesForRendering()) {
-            if (entity instanceof AbstractModularMechEntity mech
-                    && !mech.isInGuiPreview()
-                    && mech.getInterpolatedShieldFieldAlpha(partialTick) > 0.02F
-                    && frustum.isVisible(mech.getBoundingBoxForCulling())) {
+            if (entity instanceof IShieldFieldProjector projector
+                    && !projector.isShieldHiddenInPreview()
+                    && projector.getInterpolatedShieldFieldAlpha(partialTick) > 0.02F
+                    && frustum.isVisible(entity.getBoundingBoxForCulling())) {
                 if (activeDomes == null) {
                     activeDomes = new ArrayList<>(4);
                 }
-                activeDomes.add(mech);
+                activeDomes.add(new ActiveDome(entity, projector));
             }
         }
         if (activeDomes == null) {
@@ -59,44 +62,47 @@ public final class ShieldDomeRenderer {
 
         // Pass 1: depth-sorted translucent hemispherical shell with NO depth writes (never hides entities inside)
         VertexConsumer shellConsumer = bufferSource.getBuffer(ShieldRenderTypes.SHIELD_DOME_SHELL);
-        for (AbstractModularMechEntity mech : activeDomes) {
+        for (ActiveDome dome : activeDomes) {
+            Entity entity = dome.entity();
             poseStack.pushPose();
             poseStack.translate(
-                    Mth.lerp(partialTick, mech.xOld, mech.getX()) - camPos.x,
-                    Mth.lerp(partialTick, mech.yOld, mech.getY()) - camPos.y,
-                    Mth.lerp(partialTick, mech.zOld, mech.getZ()) - camPos.z
+                    Mth.lerp(partialTick, entity.xOld, entity.getX()) - camPos.x,
+                    Mth.lerp(partialTick, entity.yOld, entity.getY()) - camPos.y,
+                    Mth.lerp(partialTick, entity.zOld, entity.getZ()) - camPos.z
             );
-            renderShieldDomeShell(mech, partialTick, poseStack.last().pose(), shellConsumer);
+            renderShieldDomeShell(dome.entity(), dome.projector(), partialTick, poseStack.last().pose(), shellConsumer);
             poseStack.popPose();
         }
         bufferSource.endBatch(ShieldRenderTypes.SHIELD_DOME_SHELL);
 
         // Pass 2: holographic boundary halo, horizontal ribs, and rotating meridian arcs
         VertexConsumer latticeConsumer = bufferSource.getBuffer(ShieldRenderTypes.SHIELD_DOME_LATTICE);
-        for (AbstractModularMechEntity mech : activeDomes) {
+        for (ActiveDome dome : activeDomes) {
+            Entity entity = dome.entity();
             poseStack.pushPose();
             poseStack.translate(
-                    Mth.lerp(partialTick, mech.xOld, mech.getX()) - camPos.x,
-                    Mth.lerp(partialTick, mech.yOld, mech.getY()) - camPos.y,
-                    Mth.lerp(partialTick, mech.zOld, mech.getZ()) - camPos.z
+                    Mth.lerp(partialTick, entity.xOld, entity.getX()) - camPos.x,
+                    Mth.lerp(partialTick, entity.yOld, entity.getY()) - camPos.y,
+                    Mth.lerp(partialTick, entity.zOld, entity.getZ()) - camPos.z
             );
-            renderShieldDomeLattice(mech, partialTick, poseStack.last().pose(), latticeConsumer);
+            renderShieldDomeLattice(dome.entity(), dome.projector(), partialTick, poseStack.last().pose(), latticeConsumer);
             poseStack.popPose();
         }
         bufferSource.endBatch(ShieldRenderTypes.SHIELD_DOME_LATTICE);
     }
 
     private static void renderShieldDomeShell(
-            AbstractModularMechEntity entity,
+            Entity entity,
+            IShieldFieldProjector projector,
             float partialTick,
             Matrix4f mat,
             VertexConsumer consumer
     ) {
-        float fieldAlpha = entity.getInterpolatedShieldFieldAlpha(partialTick);
-        float hitFlash = entity.getInterpolatedShieldHitFlash(partialTick);
+        float fieldAlpha = projector.getInterpolatedShieldFieldAlpha(partialTick);
+        float hitFlash = projector.getInterpolatedShieldHitFlash(partialTick);
         float pulse = 0.90F + 0.10F * Mth.sin((entity.tickCount + partialTick) * 0.22F);
 
-        float batteryRatio = (float) entity.getShieldBattery() / (float) Math.max(1, entity.getShieldMaxBattery());
+        float batteryRatio = (float) projector.getShieldBattery() / (float) Math.max(1, projector.getShieldMaxBattery());
         float baseR = batteryRatio > 0.35F ? 0.18F : 1.00F;
         float baseG = batteryRatio > 0.35F ? 0.88F : 0.66F;
         float baseB = batteryRatio > 0.35F ? 1.00F : 0.18F;
@@ -147,16 +153,17 @@ public final class ShieldDomeRenderer {
     }
 
     private static void renderShieldDomeLattice(
-            AbstractModularMechEntity entity,
+            Entity entity,
+            IShieldFieldProjector projector,
             float partialTick,
             Matrix4f mat,
             VertexConsumer consumer
     ) {
-        float fieldAlpha = entity.getInterpolatedShieldFieldAlpha(partialTick);
-        float hitFlash = entity.getInterpolatedShieldHitFlash(partialTick);
+        float fieldAlpha = projector.getInterpolatedShieldFieldAlpha(partialTick);
+        float hitFlash = projector.getInterpolatedShieldHitFlash(partialTick);
         float pulse = 0.90F + 0.10F * Mth.sin((entity.tickCount + partialTick) * 0.22F);
 
-        float batteryRatio = (float) entity.getShieldBattery() / (float) Math.max(1, entity.getShieldMaxBattery());
+        float batteryRatio = (float) projector.getShieldBattery() / (float) Math.max(1, projector.getShieldMaxBattery());
         float baseR = batteryRatio > 0.35F ? 0.18F : 1.00F;
         float baseG = batteryRatio > 0.35F ? 0.88F : 0.66F;
         float baseB = batteryRatio > 0.35F ? 1.00F : 0.18F;

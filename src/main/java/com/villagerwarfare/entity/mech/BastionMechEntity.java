@@ -6,14 +6,12 @@ import com.villagerwarfare.combat.AoETargetingHelper;
 import com.villagerwarfare.combat.BallisticsMath;
 import com.villagerwarfare.combat.ChainfistBehavior;
 import com.villagerwarfare.combat.CombatFacingGuard;
-import com.villagerwarfare.combat.ControlTenacityHelper;
 import com.villagerwarfare.combat.CustomExplosion;
+import com.villagerwarfare.combat.IRailgunBeamEmitter;
 import com.villagerwarfare.combat.MachineDestructionHelper;
-import com.villagerwarfare.combat.MechMeleePolicy;
 import com.villagerwarfare.combat.RaycastHelper;
 import com.villagerwarfare.combat.UnitTag;
 import com.villagerwarfare.combat.UnitTagHelper;
-import com.villagerwarfare.config.ModServerConfig;
 import com.villagerwarfare.entity.common.Faction;
 import com.villagerwarfare.entity.common.IFactionUnit;
 import com.villagerwarfare.entity.projectile.BaseShellEntity;
@@ -29,13 +27,7 @@ import com.villagerwarfare.registry.ModParticles;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
-import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.function.BooleanSupplier;
-import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -44,7 +36,6 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
@@ -88,7 +79,7 @@ import software.bernie.geckolib.util.GeckoLibUtil;
  * buff shoulder range/cooldown, and deploy its exclusive dorsal heavy weapon.
  * Balanced by slow mobility/turn rate, deploy transition windows, and a 1.5x rear ±60° exhaust weakpoint.
  */
-public class BastionMechEntity extends AbstractModularMechEntity {
+public class BastionMechEntity extends AbstractModularMechEntity implements IRailgunBeamEmitter {
     public static final int SLOT_RIGHT_ARM = 0;
     public static final int SLOT_LEFT_ARM = 1;
     public static final int SLOT_LEFT_SHOULDER = 2;
@@ -103,15 +94,14 @@ public class BastionMechEntity extends AbstractModularMechEntity {
     public static final float DEPLOY_PELVIS_DROP_PX = 2.0F;
     public static final double DEPLOY_PELVIS_DROP_BLOCKS = 0.125D;
 
-    public static final byte MISSILE_PHASE_COOLDOWN = 0;
-    public static final byte MISSILE_PHASE_OPENING = 1;
-    public static final byte MISSILE_PHASE_ELEVATING = 2;
-    public static final byte MISSILE_PHASE_FIRING = 3;
-    public static final byte MISSILE_PHASE_STOWING = 4;
+    public static final byte MISSILE_PHASE_COOLDOWN = MechShoulderRuntime.MISSILE_PHASE_COOLDOWN;
+    public static final byte MISSILE_PHASE_OPENING = MechShoulderRuntime.MISSILE_PHASE_OPENING;
+    public static final byte MISSILE_PHASE_ELEVATING = MechShoulderRuntime.MISSILE_PHASE_ELEVATING;
+    public static final byte MISSILE_PHASE_FIRING = MechShoulderRuntime.MISSILE_PHASE_FIRING;
+    public static final byte MISSILE_PHASE_STOWING = MechShoulderRuntime.MISSILE_PHASE_STOWING;
 
     public static final byte CHAIN_STATE_IDLE = ChainfistBehavior.STATE_IDLE;
 
-    private static final float MAX_POD_ELEV_RAD = 38.0F * Mth.DEG_TO_RAD;
     private static final float BACK_MAX_REL_YAW_DEG = 115.0F;
     private static final double REAR_WEAKPOINT_COS_HALF = 0.5D; // cos(60°) -> ±60° rear blind spot
 
@@ -120,7 +110,7 @@ public class BastionMechEntity extends AbstractModularMechEntity {
     private static final ResourceLocation ANCHOR_KB_MOD_ID = VillagerWarfareMod.id("bastion_anchor_knockback");
 
     // -------------------------------------------------------------------------
-    // Synched EntityData
+    // Synched EntityData (order MUST NOT change for network/protocol stability)
     // -------------------------------------------------------------------------
     private static final EntityDataAccessor<Byte> DATA_DEPLOY_STATE =
             SynchedEntityData.defineId(BastionMechEntity.class, EntityDataSerializers.BYTE);
@@ -222,24 +212,11 @@ public class BastionMechEntity extends AbstractModularMechEntity {
     // -------------------------------------------------------------------------
     // Combat Constants
     // -------------------------------------------------------------------------
-    private static final int GATLING_ACCUM_NUM = 5;
-    private static final int GATLING_ACCUM_DENOM = 6;
-    private static final int GATLING_SPINUP_TICKS = 9;
-    private static final float GATLING_HEAT_PER_ROUND = 1.35F;
-    private static final float GATLING_COOL_NORMAL_PER_TICK = 1.10F;
-    private static final float GATLING_COOL_OVERHEAT_PER_TICK = 1.25F;
-    private static final int SHOTGUN_COOLDOWN_TICKS = 24;
-    private static final int SHOTGUN_PELLET_COUNT = 9;
-    private static final int BURST_SHOT_COUNT = 3;
-    private static final int BURST_SHOT_INTERVAL_TICKS = 2;
-    private static final int BURST_CYCLE_COOLDOWN_TICKS = 16;
-
-    private static final int MISSILE_OPEN_TICKS = 14;
-    private static final int MISSILE_ELEVATE_TICKS = 12;
-    private static final int MISSILE_STOW_TICKS = 16;
-    private static final int MISSILE_SALVO_SIZE = 6;
+    private static final int MISSILE_OPEN_TICKS = MechShoulderRuntime.MISSILE_OPEN_TICKS;
+    private static final int MISSILE_ELEVATE_TICKS = MechShoulderRuntime.MISSILE_ELEVATE_TICKS;
+    private static final int MISSILE_SALVO_SIZE = MechShoulderRuntime.MISSILE_SALVO_SIZE;
     private static final int MISSILE_INTERVAL_TICKS = 4;
-    private static final int MISSILE_COOLDOWN_TICKS = 140;
+    private static final int MISSILE_COOLDOWN_TICKS = MechShoulderRuntime.MISSILE_COOLDOWN_TICKS;
     private static final int MISSILE_STAGGER_TICKS = 36;
     private static final double MISSILE_MIN_LIGHT_RANGE = 12.0D;
     private static final double MISSILE_MIN_HEAVY_RANGE = 9.0D;
@@ -282,57 +259,48 @@ public class BastionMechEntity extends AbstractModularMechEntity {
     private static final double BEACON_MIN_RANGE = 14.0D;
     private static final double BEACON_MAX_RANGE = 80.0D;
 
-    private static final int MELEE_COOLDOWN_TICKS = 32;
-    private static final double MELEE_AOE_RANGE = 4.6D;
-    private static final double MELEE_CONE_COS_HALF = 0.5D;
-    private static final float SEISMIC_HAMMER_DAMAGE = 34.0F;
-    private static final int SEISMIC_HAMMER_COOLDOWN_TICKS = 48;
-    private static final double SEISMIC_HAMMER_RANGE = 4.5D;
-    private static final double SEISMIC_SHOCKWAVE_RADIUS = 4.4D;
-    private static final float PILE_BUNKER_DAMAGE = 48.0F;
-    private static final int PILE_BUNKER_COOLDOWN_TICKS = 76;
-    private static final double PILE_BUNKER_RANGE = 4.2D;
+    private static final MechMeleeStats MELEE_STATS = new MechMeleeStats(
+            14.0F, 32, 4.6D, 1.6D, 0.90D, 0.76F,
+            34.0F, 4.5D, 4.4D,
+            48.0F, 4.2D
+    );
 
     private final AnimatableInstanceCache animCache = GeckoLibUtil.createInstanceCache(this);
 
-    private final ArmRuntime rightArm = new ArmRuntime(
+    private final MechArmRuntime rightArm = new MechArmRuntime(
             1, -25.0F, 48.0F, -32.0F, 105.0F,
             DATA_RIGHT_ARM_WEAPON, DATA_RIGHT_ACTIVE, DATA_RIGHT_FIRING, DATA_RIGHT_REL_YAW, DATA_RIGHT_PITCH,
             DATA_RIGHT_HEAT, DATA_RIGHT_OVERHEATED, DATA_RIGHT_FIRE_SEQ, DATA_RIGHT_CHAIN_STATE, DATA_RIGHT_CHAIN_RAMP,
             DATA_RIGHT_SAW_TARGET_ID, () -> this.entityData, () -> this.getRightArmWeapon() == MechWeaponKind.ARM_CHAINFIST
     );
-    private final ArmRuntime leftArm = new ArmRuntime(
+    private final MechArmRuntime leftArm = new MechArmRuntime(
             -1, -48.0F, 25.0F, -105.0F, 32.0F,
             DATA_LEFT_ARM_WEAPON, DATA_LEFT_ACTIVE, DATA_LEFT_FIRING, DATA_LEFT_REL_YAW, DATA_LEFT_PITCH,
             DATA_LEFT_HEAT, DATA_LEFT_OVERHEATED, DATA_LEFT_FIRE_SEQ, DATA_LEFT_CHAIN_STATE, DATA_LEFT_CHAIN_RAMP,
             DATA_LEFT_SAW_TARGET_ID, () -> this.entityData, () -> this.getLeftArmWeapon() == MechWeaponKind.ARM_CHAINFIST
     );
 
-    private final ShoulderRuntime leftShoulder = new ShoulderRuntime(
+    private final MechShoulderRuntime leftShoulder = new MechShoulderRuntime(
             -1, -55.0F, 35.0F, -115.0F, 45.0F,
             DATA_LS_MISSILE_PHASE, DATA_LS_REL_YAW, DATA_LS_PITCH, DATA_LS_FIRE_SEQ, DATA_LS_CHARGING
     );
-    private final ShoulderRuntime rightShoulder = new ShoulderRuntime(
+    private final MechShoulderRuntime rightShoulder = new MechShoulderRuntime(
             1, -35.0F, 55.0F, -45.0F, 115.0F,
             DATA_RS_MISSILE_PHASE, DATA_RS_REL_YAW, DATA_RS_PITCH, DATA_RS_FIRE_SEQ, DATA_RS_CHARGING
     );
 
-    private boolean destructionTriggered = false;
-    private boolean combatBodyLockActive = false;
-    private float lockedCombatBodyYaw = 0.0F;
     private int deployTimerTicks = 0;
     private int recentRearWeakpointHitsTicks = 0;
     private int globalMissileStaggerCooldown = 0;
-    private int serverMeleeAnimTicks = 0;
 
-    // Active Beacon-Guided Artillery strike state (independent so cooldown ticks cleanly)
+    // Active Beacon-Guided Artillery strike state
     private int activeBeaconId = -1;
     private Vec3 activeBeaconPos = Vec3.ZERO;
     private int activeBeaconRemainingTicks = 0;
     private boolean activeBeaconLaunched = false;
     private boolean activeBeaconDirectFallback = false;
 
-    // Client interpolation state
+    // Client interpolation state (deploy + dorsal weapon)
     private float prevDeployProgress = 0.0F;
     private float clientDeployProgress = 0.0F;
     private float prevBackRelYaw = 0.0F;
@@ -342,12 +310,6 @@ public class BastionMechEntity extends AbstractModularMechEntity {
     private float prevBackRecoil = 0.0F;
     private float backRecoil = 0.0F;
     private int lastBackFireSeq = 0;
-    private float prevStridePhase = 0.0F;
-    private float stridePhase = 0.0F;
-    private float prevStrideAmplitude = 0.0F;
-    private float strideAmplitude = 0.0F;
-    private int clientLeftMeleeTicks = 0;
-    private int clientRightMeleeTicks = 0;
 
     public BastionMechEntity(EntityType<? extends BastionMechEntity> entityType, Level level) {
         super(entityType, level);
@@ -369,6 +331,11 @@ public class BastionMechEntity extends AbstractModularMechEntity {
             case SLOT_BACK_DEPLOY -> this.getBackWeapon();
             default -> MechWeaponKind.NONE;
         };
+    }
+
+    @Override
+    protected MechMeleeStats getMeleeStats() {
+        return MELEE_STATS;
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -496,10 +463,12 @@ public class BastionMechEntity extends AbstractModularMechEntity {
     // -------------------------------------------------------------------------
     // Weapon Accessors & Status
     // -------------------------------------------------------------------------
+    @Override
     public MechWeaponKind getRightArmWeapon() {
         return MechWeaponKind.byId(this.entityData.get(DATA_RIGHT_ARM_WEAPON));
     }
 
+    @Override
     public MechWeaponKind getLeftArmWeapon() {
         return MechWeaponKind.byId(this.entityData.get(DATA_LEFT_ARM_WEAPON));
     }
@@ -514,6 +483,24 @@ public class BastionMechEntity extends AbstractModularMechEntity {
 
     public MechWeaponKind getBackWeapon() {
         return MechWeaponKind.byId(this.entityData.get(DATA_BACK_WEAPON));
+    }
+
+    @Override
+    public MechArmRuntime getRightArmRuntime() {
+        return this.rightArm;
+    }
+
+    @Override
+    public MechArmRuntime getLeftArmRuntime() {
+        return this.leftArm;
+    }
+
+    public MechShoulderRuntime getLeftShoulderRuntime() {
+        return this.leftShoulder;
+    }
+
+    public MechShoulderRuntime getRightShoulderRuntime() {
+        return this.rightShoulder;
     }
 
     public byte getDeployState() {
@@ -535,11 +522,6 @@ public class BastionMechEntity extends AbstractModularMechEntity {
     @Override
     public boolean isDisplacementAnchored() {
         return this.isAnchored();
-    }
-
-    @Override
-    public boolean canUseMeleeSlam() {
-        return !(this.getRightArmWeapon().isRangedArmWeapon() && this.getLeftArmWeapon().isRangedArmWeapon());
     }
 
     public boolean hasAnyRangedOrBackWeapon() {
@@ -574,19 +556,14 @@ public class BastionMechEntity extends AbstractModularMechEntity {
         return ChainfistBehavior.Profile.BASTION_MECH;
     }
 
-    @Override
-    public List<ChainfistBehavior.ArmChannel> getChainfistChannels() {
-        return List.of(this.rightArm.chainChannel, this.leftArm.chainChannel);
-    }
-
     public boolean isAnyShoulderMissileLaunching() {
         return this.leftShoulder.isMissileLaunching(this.entityData, this.getLeftShoulderWeapon())
                 || this.rightShoulder.isMissileLaunching(this.entityData, this.getRightShoulderWeapon());
     }
 
-    public boolean isGatlingActive() {
-        return (this.getRightArmWeapon() == MechWeaponKind.ARM_GATLING && this.entityData.get(DATA_RIGHT_ACTIVE))
-                || (this.getLeftArmWeapon() == MechWeaponKind.ARM_GATLING && this.entityData.get(DATA_LEFT_ACTIVE));
+    @Override
+    public boolean shouldResetIdleTorsoPose() {
+        return !this.isGatlingActive() && !this.isAnyShoulderMissileLaunching();
     }
 
     // -------------------------------------------------------------------------
@@ -684,8 +661,8 @@ public class BastionMechEntity extends AbstractModularMechEntity {
                 SoundEvents.ANVIL_LAND, SoundSource.HOSTILE, 1.15F, 0.65F);
         serverLevel.playSound(null, this.getX(), this.getY() + 1.0D, this.getZ(),
                 SoundEvents.IRON_DOOR_CLOSE, SoundSource.HOSTILE, 1.10F, 0.72F);
-        Vec3 fwd = Vec3.directionFromRotation(0.0F, this.yBodyRot).normalize();
-        Vec3 right = new Vec3(-fwd.z, 0.0D, fwd.x).normalize();
+        Vec3 fwd = this.getHorizontalForward();
+        Vec3 right = this.getHorizontalRight(fwd);
         for (int sx : new int[]{-1, 1}) {
             for (int sz : new int[]{-1, 1}) {
                 Vec3 foot = this.position().add(right.scale(sx * 1.12D)).add(fwd.scale(sz * 0.88D)).add(0.0D, 0.15D, 0.0D);
@@ -817,12 +794,14 @@ public class BastionMechEntity extends AbstractModularMechEntity {
         this.entityData.set(DATA_BACK_CHARGE_TICKS, 0);
         if (this.level() instanceof ServerLevel serverLevel) {
             if (this.leftShoulder.isMissileLaunching(this.entityData, this.getLeftShoulderWeapon())) {
+                int fullCd = this.isAnchored() ? Math.round(MISSILE_COOLDOWN_TICKS * 0.80F) : MISSILE_COOLDOWN_TICKS;
                 this.leftShoulder.beginStowing(serverLevel, this, this.entityData,
-                        this.entityData.get(DATA_LS_MISSILE_PHASE) == MISSILE_PHASE_FIRING);
+                        this.entityData.get(DATA_LS_MISSILE_PHASE) == MISSILE_PHASE_FIRING ? fullCd : 0, 3.0D);
             }
             if (this.rightShoulder.isMissileLaunching(this.entityData, this.getRightShoulderWeapon())) {
+                int fullCd = this.isAnchored() ? Math.round(MISSILE_COOLDOWN_TICKS * 0.80F) : MISSILE_COOLDOWN_TICKS;
                 this.rightShoulder.beginStowing(serverLevel, this, this.entityData,
-                        this.entityData.get(DATA_RS_MISSILE_PHASE) == MISSILE_PHASE_FIRING);
+                        this.entityData.get(DATA_RS_MISSILE_PHASE) == MISSILE_PHASE_FIRING ? fullCd : 0, 3.0D);
             }
             this.cancelPendingBeaconIfUnlaunched(serverLevel);
         }
@@ -832,8 +811,8 @@ public class BastionMechEntity extends AbstractModularMechEntity {
     protected void onRelaxGimbalsForMaintenance() {
         this.relaxArmGimbal(this.rightArm);
         this.relaxArmGimbal(this.leftArm);
-        this.relaxShoulderGimbal(this.leftShoulder);
-        this.relaxShoulderGimbal(this.rightShoulder);
+        this.leftShoulder.relaxGimbal(this.entityData);
+        this.rightShoulder.relaxGimbal(this.entityData);
         this.relaxBackGimbal();
     }
 
@@ -861,25 +840,20 @@ public class BastionMechEntity extends AbstractModularMechEntity {
             this.globalMissileStaggerCooldown--;
         }
 
-        // Maintain deployed immobility cleanly
         if (this.getDeployState() != DEPLOY_STOWED) {
             this.getNavigation().stop();
             Vec3 vel = this.getDeltaMovement();
             this.setDeltaMovement(0.0D, vel.y, 0.0D);
         }
 
-        // Re-lock combat body yaw after MoveControl / BodyRotationControl per AGENTS.md §2
         LivingEntity currentTarget = this.getTarget();
         boolean hasLivingTarget = currentTarget != null && currentTarget.isAlive() && !currentTarget.isSpectator();
-        if (!this.isUnderModification()
-                && this.combatBodyLockActive
-                && (hasLivingTarget || this.isAnyShoulderMissileLaunching() || this.isAnyChainfistFinishingSwing() || this.isAnchored())) {
-            this.yBodyRot = this.lockedCombatBodyYaw;
-            this.setYRot(this.lockedCombatBodyYaw);
-        } else {
-            this.combatBodyLockActive = false;
-        }
-        this.entityData.set(DATA_BODY_YAW, this.yBodyRot);
+        this.applyPostTickCombatBodyYawLock(
+                hasLivingTarget
+                        || this.isAnyShoulderMissileLaunching()
+                        || this.isAnyChainfistFinishingSwing()
+                        || this.isAnchored()
+        );
 
         this.tickModificationLock(serverLevel);
         this.tickDeployStateMachine(serverLevel);
@@ -889,23 +863,14 @@ public class BastionMechEntity extends AbstractModularMechEntity {
         this.tickArmThermal(serverLevel, this.rightArm, this.getRightArmWeapon());
         this.tickArmThermal(serverLevel, this.leftArm, this.getLeftArmWeapon());
 
-        this.leftShoulder.tickMissileCoolingAndStow(serverLevel, this, this.entityData, this.getLeftShoulderWeapon());
-        this.rightShoulder.tickMissileCoolingAndStow(serverLevel, this, this.entityData, this.getRightShoulderWeapon());
+        this.leftShoulder.tickMissileCoolingAndStow(serverLevel, this, this.entityData, this.getLeftShoulderWeapon(), 3.0D);
+        this.rightShoulder.tickMissileCoolingAndStow(serverLevel, this, this.entityData, this.getRightShoulderWeapon(), 3.0D);
         this.tickServerShieldField(serverLevel, hasLivingTarget);
 
         if (!this.isUnderModification() && !hasLivingTarget) {
-            if (!this.rightArm.getChainChannel().isEquipped() || !this.rightArm.getChainChannel().isFinishingSwing(this.entityData)) {
-                this.rightArm.resetChainfistState(this.entityData);
-                this.rightArm.setActiveFiring(this.entityData, false, false);
-            }
-            if (!this.leftArm.getChainChannel().isEquipped() || !this.leftArm.getChainChannel().isFinishingSwing(this.entityData)) {
-                this.leftArm.resetChainfistState(this.entityData);
-                this.leftArm.setActiveFiring(this.entityData, false, false);
-            }
-            this.relaxArmGimbal(this.rightArm);
-            this.relaxArmGimbal(this.leftArm);
-            this.relaxShoulderGimbal(this.leftShoulder);
-            this.relaxShoulderGimbal(this.rightShoulder);
+            this.relaxIdleArmsIfNotFinishingChainfist();
+            this.leftShoulder.relaxGimbal(this.entityData);
+            this.rightShoulder.relaxGimbal(this.entityData);
             this.entityData.set(DATA_LS_CHARGING, false);
             this.entityData.set(DATA_RS_CHARGING, false);
             this.entityData.set(DATA_BACK_CHARGE_TICKS, 0);
@@ -939,50 +904,15 @@ public class BastionMechEntity extends AbstractModularMechEntity {
             this.backRecoil = Math.max(0.0F, this.backRecoil - 0.10F);
         }
 
-        // Procedural heavy leg stride (suppressed while deployed)
-        double dx = this.getX() - this.xo;
-        double dz = this.getZ() - this.zo;
-        double horizMove = Math.hypot(dx, dz);
-        float instSpeed = this.getDeployProgress() > 0.15F
-                ? 0.0F
-                : (float) Math.max(Mth.clamp(horizMove / 0.15D, 0.0D, 1.15D), this.walkAnimation.speed());
-        this.prevStrideAmplitude = this.strideAmplitude;
-        this.strideAmplitude = Mth.lerp(0.35F, this.strideAmplitude, instSpeed);
-        if (this.strideAmplitude < 0.025F && instSpeed < 0.02F) {
-            this.strideAmplitude = 0.0F;
-        }
-        this.prevStridePhase = this.stridePhase;
-        if (this.strideAmplitude > 0.02F) {
-            this.stridePhase += 0.14F + this.strideAmplitude * 0.38F;
-        }
-
-        if (this.clientLeftMeleeTicks > 0) {
-            this.clientLeftMeleeTicks--;
-        }
-        if (this.clientRightMeleeTicks > 0) {
-            this.clientRightMeleeTicks--;
-        }
-
+        this.tickClientStrideAndMeleeTimers(0.15D, 1.15D, 0.14F, 0.38F, this.getDeployProgress() > 0.15F);
         this.tickClientShieldVisuals();
     }
 
     // -------------------------------------------------------------------------
     // Geometry Pivots & Aim Vectors (1:1 aligned with bastion_mech.geo.json)
     // -------------------------------------------------------------------------
-    private void recordCombatBodyYaw(float bodyYaw) {
-        this.combatBodyLockActive = true;
-        this.lockedCombatBodyYaw = bodyYaw;
-    }
-
-    private Vec3 getHorizontalForward() {
-        return Vec3.directionFromRotation(0.0F, this.yBodyRot).normalize();
-    }
-
-    private Vec3 getHorizontalRight(Vec3 fwd) {
-        return new Vec3(-fwd.z, 0.0D, fwd.x).normalize();
-    }
-
-    public Vec3 getArmGimbalPos(ArmRuntime arm) {
+    @Override
+    public Vec3 getArmGimbalPos(MechArmRuntime arm) {
         Vec3 fwd = this.getHorizontalForward();
         Vec3 right = this.getHorizontalRight(fwd);
         double drop = this.getDeployProgress() * DEPLOY_PELVIS_DROP_BLOCKS;
@@ -993,22 +923,7 @@ public class BastionMechEntity extends AbstractModularMechEntity {
                 .add(fwd.scale(0.375D));
     }
 
-    public Vec3 getArmAimDirection(ArmRuntime arm) {
-        float relYaw = this.entityData.get(arm.relYawAcc);
-        float pitch = this.entityData.get(arm.pitchAcc);
-        return Vec3.directionFromRotation(pitch, this.yBodyRot + relYaw).normalize();
-    }
-
-    private Vec3 getArmMuzzlePosForTarget(ArmRuntime arm, MechWeaponKind kind, @Nullable LivingEntity target, ServerLevel level) {
-        double barrelLen = switch (kind) {
-            case ARM_SHOTGUN -> 1.0625D;
-            case ARM_BURST_RIFLE -> 1.3125D;
-            default -> 1.375D;
-        };
-        return this.clampMuzzleForTarget(this.getArmGimbalPos(arm), this.getArmAimDirection(arm), barrelLen, target, level);
-    }
-
-    public Vec3 getShoulderMissilePivotPos(ShoulderRuntime sh) {
+    public Vec3 getShoulderMissilePivotPos(MechShoulderRuntime sh) {
         Vec3 fwd = this.getHorizontalForward();
         Vec3 right = this.getHorizontalRight(fwd);
         double drop = this.getDeployProgress() * DEPLOY_PELVIS_DROP_BLOCKS;
@@ -1019,7 +934,7 @@ public class BastionMechEntity extends AbstractModularMechEntity {
                 .add(fwd.scale(-0.03125D));
     }
 
-    public Vec3 getShoulderWeaponPivotPos(ShoulderRuntime sh, MechWeaponKind weapon) {
+    public Vec3 getShoulderWeaponPivotPos(MechShoulderRuntime sh, MechWeaponKind weapon) {
         Vec3 fwd = this.getHorizontalForward();
         Vec3 right = this.getHorizontalRight(fwd);
         double drop = this.getDeployProgress() * DEPLOY_PELVIS_DROP_BLOCKS;
@@ -1031,7 +946,7 @@ public class BastionMechEntity extends AbstractModularMechEntity {
                 .add(fwd.scale(0.03125D));
     }
 
-    public Vec3 getShoulderAimDirection(ShoulderRuntime sh) {
+    public Vec3 getShoulderAimDirection(MechShoulderRuntime sh) {
         return Vec3.directionFromRotation(this.entityData.get(sh.pitchAcc), this.yBodyRot + this.entityData.get(sh.relYawAcc)).normalize();
     }
 
@@ -1068,109 +983,15 @@ public class BastionMechEntity extends AbstractModularMechEntity {
         };
     }
 
-    private Vec3 clampMuzzleForTarget(
-            Vec3 pivot,
-            Vec3 aimDir,
-            double barrelLen,
-            @Nullable LivingEntity target,
-            ServerLevel level
-    ) {
-        double spawnDist = barrelLen;
-        if (target != null && target.isAlive()) {
-            double distToCenter = pivot.distanceTo(target.getBoundingBox().getCenter());
-            spawnDist = Math.min(barrelLen, Math.max(0.45D, distToCenter - 0.25D));
-        }
-        Vec3 desired = pivot.add(aimDir.scale(spawnDist));
-        BlockHitResult clip = level.clip(new ClipContext(
-                pivot, desired, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()
-        ));
-        if (clip.getType() != HitResult.Type.MISS) {
-            double hitDist = pivot.distanceTo(clip.getLocation());
-            spawnDist = Math.max(0.25D, Math.min(spawnDist, hitDist - 0.15D));
-            desired = pivot.add(aimDir.scale(spawnDist));
-        }
-        return desired;
-    }
-
-    // -------------------------------------------------------------------------
-    // Relaxing & Thermal Helpers
-    // -------------------------------------------------------------------------
-    private void relaxArmGimbal(ArmRuntime arm) {
-        this.entityData.set(arm.relYawAcc, Mth.approachDegrees(this.entityData.get(arm.relYawAcc), 0.0F, 8.0F));
-        this.entityData.set(arm.pitchAcc, Mth.approachDegrees(this.entityData.get(arm.pitchAcc), 0.0F, 8.0F));
-    }
-
-    private void relaxShoulderGimbal(ShoulderRuntime sh) {
-        this.entityData.set(sh.relYawAcc, Mth.approachDegrees(this.entityData.get(sh.relYawAcc), 0.0F, 6.0F));
-        this.entityData.set(sh.pitchAcc, Mth.approachDegrees(this.entityData.get(sh.pitchAcc), 0.0F, 6.0F));
-    }
-
     private void relaxBackGimbal() {
         this.entityData.set(DATA_BACK_REL_YAW, Mth.approachDegrees(this.entityData.get(DATA_BACK_REL_YAW), 0.0F, 6.0F));
         this.entityData.set(DATA_BACK_PITCH, Mth.approachDegrees(this.entityData.get(DATA_BACK_PITCH), 0.0F, 6.0F));
     }
 
-    private void tickArmThermal(ServerLevel serverLevel, ArmRuntime arm, MechWeaponKind weapon) {
-        if (weapon != MechWeaponKind.ARM_GATLING) {
-            if (arm.heat > 0.0F || arm.overheated) {
-                arm.heat = 0.0F;
-                arm.overheated = false;
-                this.entityData.set(arm.heatAcc, 0.0F);
-                this.entityData.set(arm.overheatedAcc, false);
-            }
-            return;
-        }
-        boolean firingNow = this.entityData.get(arm.firingAcc);
-        if (arm.overheated) {
-            arm.heat = Math.max(0.0F, arm.heat - GATLING_COOL_OVERHEAT_PER_TICK);
-            if (this.tickCount % 3 == 0) {
-                Vec3 muzzle = this.getArmGimbalPos(arm).add(this.getArmAimDirection(arm).scale(1.375D));
-                serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(), muzzle.x, muzzle.y, muzzle.z, 2, 0.08D, 0.08D, 0.08D, 0.03D);
-            }
-            if (arm.heat <= 0.0F) {
-                arm.overheated = false;
-            }
-        } else if (!firingNow && arm.heat > 0.0F) {
-            arm.heat = Math.max(0.0F, arm.heat - GATLING_COOL_NORMAL_PER_TICK);
-        }
-        this.entityData.set(arm.heatAcc, arm.heat);
-        this.entityData.set(arm.overheatedAcc, arm.overheated);
-    }
-
     // -------------------------------------------------------------------------
-    // Arm & Shoulder Weapon Firing Methods
+    // Shoulder Weapon Firing Methods
     // -------------------------------------------------------------------------
-    private void fireArmGatlingRound(ServerLevel level, ArmRuntime arm, @Nullable LivingEntity target) {
-        Vec3 dir = this.getArmAimDirection(arm);
-        Vec3 muzzle = this.getArmMuzzlePosForTarget(arm, MechWeaponKind.ARM_GATLING, target, level);
-        RaycastHelper.fireHitscan(level, this, muzzle, dir, ShellStats.HEAVY_MECH_GATLING_ROUND, 1, true);
-        this.entityData.set(arm.fireSeqAcc, this.entityData.get(arm.fireSeqAcc) + 1);
-        arm.heat = Math.min(100.0F, arm.heat + GATLING_HEAT_PER_ROUND);
-        if (arm.heat >= 100.0F && !arm.overheated) {
-            arm.overheated = true;
-            level.playSound(null, muzzle.x, muzzle.y, muzzle.z, SoundEvents.FIRE_EXTINGUISH, SoundSource.HOSTILE, 0.90F, 0.75F);
-        }
-    }
-
-    private void fireArmShotgunBlast(ServerLevel level, ArmRuntime arm, @Nullable LivingEntity target) {
-        Vec3 dir = this.getArmAimDirection(arm);
-        Vec3 muzzle = this.getArmMuzzlePosForTarget(arm, MechWeaponKind.ARM_SHOTGUN, target, level);
-        RaycastHelper.fireHitscan(level, this, muzzle, dir, ShellStats.MECH_HEAVY_SHOTGUN_PELLET, SHOTGUN_PELLET_COUNT, true);
-        this.entityData.set(arm.fireSeqAcc, this.entityData.get(arm.fireSeqAcc) + 1);
-        level.sendParticles(ModParticles.MUZZLE_FLASH.get(), muzzle.x, muzzle.y, muzzle.z, 2, 0.08D, 0.08D, 0.08D, 0.03D);
-        level.playSound(null, muzzle.x, muzzle.y, muzzle.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 0.75F, 1.48F);
-        level.playSound(null, muzzle.x, muzzle.y, muzzle.z, SoundEvents.FIREWORK_ROCKET_BLAST, SoundSource.HOSTILE, 1.15F, 0.72F);
-    }
-
-    private void fireArmBurstRound(ServerLevel level, ArmRuntime arm, @Nullable LivingEntity target) {
-        Vec3 dir = this.getArmAimDirection(arm);
-        Vec3 muzzle = this.getArmMuzzlePosForTarget(arm, MechWeaponKind.ARM_BURST_RIFLE, target, level);
-        RaycastHelper.fireHitscan(level, this, muzzle, dir, ShellStats.MECH_BURST_RIFLE_ROUND, 1, true);
-        this.entityData.set(arm.fireSeqAcc, this.entityData.get(arm.fireSeqAcc) + 1);
-        level.playSound(null, muzzle.x, muzzle.y, muzzle.z, SoundEvents.FIREWORK_ROCKET_BLAST, SoundSource.HOSTILE, 0.95F, 1.55F);
-    }
-
-    private void fireShoulderHowitzer(ServerLevel level, ShoulderRuntime sh, @Nullable LivingEntity target) {
+    private void fireShoulderHowitzer(ServerLevel level, MechShoulderRuntime sh, @Nullable LivingEntity target) {
         Vec3 pivot = this.getShoulderWeaponPivotPos(sh, MechWeaponKind.SHOULDER_HOWITZER);
         Vec3 aimDir = this.getShoulderAimDirection(sh);
         Vec3 muzzle = this.clampMuzzleForTarget(pivot, aimDir, 1.15625D, target, level);
@@ -1182,7 +1003,7 @@ public class BastionMechEntity extends AbstractModularMechEntity {
         level.playSound(null, muzzle.x, muzzle.y, muzzle.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 1.9F, 0.78F);
     }
 
-    private void fireShoulderAntiMateriel(ServerLevel level, ShoulderRuntime sh, @Nullable LivingEntity target) {
+    private void fireShoulderAntiMateriel(ServerLevel level, MechShoulderRuntime sh, @Nullable LivingEntity target) {
         Vec3 pivot = this.getShoulderWeaponPivotPos(sh, MechWeaponKind.SHOULDER_ANTI_MATERIEL);
         Vec3 aimDir = this.getShoulderAimDirection(sh);
         Vec3 muzzle = this.clampMuzzleForTarget(pivot, aimDir, 1.59375D, target, level);
@@ -1192,7 +1013,7 @@ public class BastionMechEntity extends AbstractModularMechEntity {
         level.playSound(null, muzzle.x, muzzle.y, muzzle.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 1.65F, 1.65F);
     }
 
-    private void launchSalvoMissile(ServerLevel level, ShoulderRuntime sh, LivingEntity target, int tubeIdx) {
+    private void launchSalvoMissile(ServerLevel level, MechShoulderRuntime sh, LivingEntity target, int tubeIdx) {
         float bodyYaw = this.yBodyRot;
         Vec3 fwd = this.getHorizontalForward();
         Vec3 right = this.getHorizontalRight(fwd);
@@ -1210,103 +1031,6 @@ public class BastionMechEntity extends AbstractModularMechEntity {
         level.addFreshEntity(missile);
         level.sendParticles(ModParticles.MUZZLE_FLASH.get(), launchPos.x, launchPos.y, launchPos.z, 2, 0.06D, 0.06D, 0.06D, 0.02D);
         level.playSound(null, launchPos.x, launchPos.y, launchPos.z, SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.HOSTILE, 1.35F, 0.78F);
-    }
-
-    // -------------------------------------------------------------------------
-    // Melee Execution (Defensive Counter Only when Equipped with Ranged/Back Weapons)
-    // -------------------------------------------------------------------------
-    private void executeFanMeleeSlam(ServerLevel level, boolean useLeftArm) {
-        this.serverMeleeAnimTicks = 14;
-        level.broadcastEntityEvent(this, useLeftArm ? (byte) 61 : (byte) 62);
-        this.triggerAnim("melee_controller", useLeftArm ? "melee_slam_left" : "melee_slam_right");
-
-        Vec3 mechPos = this.position();
-        Vec3 fwd = this.getHorizontalForward();
-        float damage = (float) (14.0F * ModServerConfig.GLOBAL_DAMAGE_MULTIPLIER.get());
-        boolean allowFriendly = ModServerConfig.ALLOW_FRIENDLY_FIRE.get();
-        Faction myFaction = this.getFaction();
-
-        AABB scanBox = this.getBoundingBox().inflate(MELEE_AOE_RANGE, 1.5D, MELEE_AOE_RANGE);
-        for (LivingEntity enemy : level.getEntitiesOfClass(LivingEntity.class, scanBox, e -> e != this && e.isAlive() && !e.isSpectator())) {
-            if (!allowFriendly && myFaction.isAlliedTo(IFactionUnit.resolveFaction(enemy))) {
-                continue;
-            }
-            Vec3 delta = new Vec3(enemy.getX() - mechPos.x, 0.0D, enemy.getZ() - mechPos.z);
-            double hDist = delta.length();
-            if (hDist > MELEE_AOE_RANGE) {
-                continue;
-            }
-            Vec3 toEnemy = hDist > 1.0E-4D ? delta.scale(1.0D / hDist) : fwd;
-            if (hDist <= 1.6D || fwd.dot(toEnemy) >= MELEE_CONE_COS_HALF) {
-                enemy.hurt(this.damageSources().mobAttack(this), damage);
-                ControlTenacityHelper.applyControlledImpulse(enemy, toEnemy.x * 0.90D, 0.42D, toEnemy.z * 0.90D);
-            }
-        }
-        level.playSound(null, mechPos.x, mechPos.y + 1.5D, mechPos.z, SoundEvents.IRON_GOLEM_ATTACK, SoundSource.HOSTILE, 1.45F, 0.76F);
-    }
-
-    private void executeSeismicHammerSlam(ServerLevel level, ArmRuntime arm, LivingEntity primaryVictim) {
-        boolean useLeftArm = arm.sideSign < 0;
-        this.serverMeleeAnimTicks = 14;
-        level.broadcastEntityEvent(this, useLeftArm ? (byte) 61 : (byte) 62);
-        this.triggerAnim("melee_controller", useLeftArm ? "melee_slam_left" : "melee_slam_right");
-        this.entityData.set(arm.fireSeqAcc, this.entityData.get(arm.fireSeqAcc) + 1);
-
-        double globalScale = ModServerConfig.GLOBAL_DAMAGE_MULTIPLIER.get();
-        DamageSource source = ModDamageTypes.source(level, ModDamageTypes.SEISMIC_SLAM, this, this);
-        Vec3 impactCenter = primaryVictim.position();
-
-        float directDmg = (float) (SEISMIC_HAMMER_DAMAGE * globalScale * MechWeaponKind.SEISMIC_HAMMER_DAMAGE_PROFILE.computeMultiplier(primaryVictim));
-        if (primaryVictim.hurt(source, directDmg)) {
-            Vec3 dir = this.horizontalAwayDir(primaryVictim.position());
-            ControlTenacityHelper.applyControlledImpulse(primaryVictim, dir.x * 1.15D, 0.56D, dir.z * 1.15D);
-        }
-
-        boolean allowFriendly = ModServerConfig.ALLOW_FRIENDLY_FIRE.get();
-        Faction myFaction = this.getFaction();
-        AABB shockBox = new AABB(impactCenter, impactCenter).inflate(SEISMIC_SHOCKWAVE_RADIUS);
-        for (LivingEntity splash : level.getEntitiesOfClass(LivingEntity.class, shockBox,
-                e -> e != this && e != primaryVictim && e.isAlive() && !e.isSpectator())) {
-            if (!allowFriendly && myFaction.isAlliedTo(IFactionUnit.resolveFaction(splash))) {
-                continue;
-            }
-            double d = impactCenter.distanceTo(splash.position());
-            if (d > SEISMIC_SHOCKWAVE_RADIUS) {
-                continue;
-            }
-            double falloff = Math.max(0.45D, 1.0D - (d / SEISMIC_SHOCKWAVE_RADIUS));
-            float splashDmg = (float) (SEISMIC_HAMMER_DAMAGE * 0.72D * falloff * globalScale
-                    * MechWeaponKind.SEISMIC_HAMMER_DAMAGE_PROFILE.computeMultiplier(splash));
-            if (splash.hurt(source, splashDmg)) {
-                Vec3 out = splash.position().subtract(impactCenter);
-                Vec3 horizOut = new Vec3(out.x, 0.0D, out.z);
-                Vec3 pushDir = horizOut.lengthSqr() > 1.0E-4D ? horizOut.normalize() : this.getHorizontalForward();
-                ControlTenacityHelper.applyControlledImpulse(splash, pushDir.x * 1.05D * falloff, 0.48D * falloff, pushDir.z * 1.05D * falloff);
-            }
-        }
-        level.sendParticles(ParticleTypes.EXPLOSION, impactCenter.x, impactCenter.y + 0.35D, impactCenter.z, 1, 0, 0, 0, 0);
-        level.playSound(null, impactCenter.x, impactCenter.y + 0.5D, impactCenter.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 1.45F, 0.72F);
-    }
-
-    private void executePileBunkerThrust(ServerLevel level, ArmRuntime arm, LivingEntity victim) {
-        this.entityData.set(arm.fireSeqAcc, this.entityData.get(arm.fireSeqAcc) + 1);
-        float dmg = (float) (PILE_BUNKER_DAMAGE * ModServerConfig.GLOBAL_DAMAGE_MULTIPLIER.get()
-                * MechWeaponKind.PILE_BUNKER_DAMAGE_PROFILE.computeMultiplier(victim));
-        DamageSource source = ModDamageTypes.source(level, ModDamageTypes.MECH_PILE_BUNKER, this, this);
-        if (victim.hurt(source, dmg)) {
-            Vec3 dir = this.horizontalAwayDir(victim.position());
-            ControlTenacityHelper.applyControlledImpulse(victim, dir.x * 0.95D, 0.30D, dir.z * 0.95D);
-        }
-        Vec3 hitPos = victim.getBoundingBox().getCenter();
-        level.sendParticles(ParticleTypes.CRIT, hitPos.x, hitPos.y, hitPos.z, 10, 0.2D, 0.2D, 0.2D, 0.16D);
-        level.playSound(null, hitPos.x, hitPos.y, hitPos.z, SoundEvents.ANVIL_LAND, SoundSource.HOSTILE, 1.35F, 1.18F);
-        level.playSound(null, hitPos.x, hitPos.y, hitPos.z, SoundEvents.PISTON_EXTEND, SoundSource.HOSTILE, 1.10F, 1.55F);
-    }
-
-    private Vec3 horizontalAwayDir(Vec3 targetPos) {
-        Vec3 away = targetPos.subtract(this.position());
-        Vec3 horiz = new Vec3(away.x, 0.0D, away.z);
-        return horiz.lengthSqr() > 1.0E-4D ? horiz.normalize() : this.getHorizontalForward();
     }
 
     // -------------------------------------------------------------------------
@@ -1354,7 +1078,6 @@ public class BastionMechEntity extends AbstractModularMechEntity {
                 pivot.add(launchOffset), aimDir, getBackBarrelLen(MechWeaponKind.BACK_SATURATION_ROCKET), fallbackTarget, level
         );
 
-        // Scatter impacts across a ~4.5m suppression blanket around target zone
         double ringAng = (Math.PI * 2.0D * tubeIdx) / SAT_ROCKET_SALVO_SIZE + (this.random.nextDouble() - 0.5D) * 0.6D;
         double ringDist = (tubeIdx % 3 == 0 ? 1.2D : 2.6D) + this.random.nextDouble() * 2.0D;
         Vec3 scatterTarget = zoneCenter.add(Math.cos(ringAng) * ringDist, 0.0D, Math.sin(ringAng) * ringDist);
@@ -1482,48 +1205,8 @@ public class BastionMechEntity extends AbstractModularMechEntity {
     }
 
     // -------------------------------------------------------------------------
-    // Client Accessors for Model & VFX Renderer
+    // IRailgunBeamEmitter & Dorsal Client Accessors
     // -------------------------------------------------------------------------
-    public ArmRuntime getRightArmRuntime() {
-        return this.rightArm;
-    }
-
-    public ArmRuntime getLeftArmRuntime() {
-        return this.leftArm;
-    }
-
-    public ShoulderRuntime getLeftShoulderRuntime() {
-        return this.leftShoulder;
-    }
-
-    public ShoulderRuntime getRightShoulderRuntime() {
-        return this.rightShoulder;
-    }
-
-    public boolean isRightArmActive() {
-        return this.rightArm.isActiveClient(this.entityData);
-    }
-
-    public boolean isLeftArmActive() {
-        return this.leftArm.isActiveClient(this.entityData);
-    }
-
-    public boolean isLeftMeleeSwingingClient() {
-        return this.clientLeftMeleeTicks > 0;
-    }
-
-    public boolean isRightMeleeSwingingClient() {
-        return this.clientRightMeleeTicks > 0;
-    }
-
-    public float getInterpolatedStridePhase(float partialTick) {
-        return Mth.lerp(partialTick, this.prevStridePhase, this.stridePhase);
-    }
-
-    public float getInterpolatedStrideAmplitude(float partialTick) {
-        return Mth.lerp(partialTick, this.prevStrideAmplitude, this.strideAmplitude);
-    }
-
     public float getInterpolatedBackRelYaw(float partialTick) {
         return Mth.lerp(partialTick, this.prevBackRelYaw, this.clientBackRelYaw);
     }
@@ -1552,43 +1235,53 @@ public class BastionMechEntity extends AbstractModularMechEntity {
         return this.entityData.get(DATA_BACK_LASER_LEN);
     }
 
+    @Override
+    public boolean isEmittingRailgunAimBeam() {
+        return !this.isInGuiPreview()
+                && this.getBackWeapon() == MechWeaponKind.BACK_RAILGUN
+                && this.getBackChargeTicksClient() > 0;
+    }
+
+    @Override
+    public int getRailgunChargeTicksClient() {
+        return this.getBackChargeTicksClient();
+    }
+
+    @Override
+    public int getRailgunChargeMaxTicks() {
+        return this.getBackRailgunChargeMaxTicks();
+    }
+
+    @Override
+    public int getRailgunLockStartTick() {
+        return this.getBackRailgunLockStartTick();
+    }
+
+    @Override
+    public float getRailgunLaserLengthClient() {
+        return this.getBackLaserLengthClient();
+    }
+
+    @Override
+    public double getRailgunBarrelLength() {
+        return getBackBarrelLen(MechWeaponKind.BACK_RAILGUN);
+    }
+
+    @Override
+    public Vec3 getRailgunPivotPos(float partialTick) {
+        return this.getBackWeaponPivotPos(partialTick);
+    }
+
+    @Override
+    public Vec3 getInterpolatedRailgunAimDirection(float partialTick) {
+        return this.getInterpolatedBackAimDirection(partialTick);
+    }
+
     // -------------------------------------------------------------------------
-    // Destruction, Events, Sounds & NBT Serialization
+    // Destruction, Sounds & NBT Serialization
     // -------------------------------------------------------------------------
     @Override
-    public void handleEntityEvent(byte id) {
-        if (id == 61) {
-            this.clientLeftMeleeTicks = 14;
-            return;
-        }
-        if (id == 62) {
-            this.clientRightMeleeTicks = 14;
-            return;
-        }
-        super.handleEntityEvent(id);
-    }
-
-    @Override
-    public void die(DamageSource damageSource) {
-        this.entityData.set(DATA_COMBAT_TARGET_LOCKED, false);
-        super.die(damageSource);
-        if (!this.level().isClientSide && !this.destructionTriggered && this.level() instanceof ServerLevel serverLevel) {
-            this.triggerMechanicalDestruction(serverLevel);
-        }
-    }
-
-    @Override
-    protected void tickDeath() {
-        if (!this.level().isClientSide && !this.isRemoved()) {
-            if (!this.destructionTriggered && this.level() instanceof ServerLevel serverLevel) {
-                this.triggerMechanicalDestruction(serverLevel);
-            }
-            this.remove(Entity.RemovalReason.KILLED);
-        }
-    }
-
-    private void triggerMechanicalDestruction(ServerLevel serverLevel) {
-        this.destructionTriggered = true;
+    protected void onTriggerMechanicalDestruction(ServerLevel serverLevel) {
         this.clearModificationLock();
         this.cancelPendingBeaconIfUnlaunched(serverLevel);
         this.dropSalvagedWeapons(serverLevel);
@@ -1614,38 +1307,18 @@ public class BastionMechEntity extends AbstractModularMechEntity {
     }
 
     @Override
-    protected SoundEvent getHurtSound(DamageSource damageSource) {
-        return SoundEvents.IRON_GOLEM_HURT;
-    }
-
-    @Nullable
-    @Override
-    protected SoundEvent getDeathSound() {
-        return null;
-    }
-
-    @Override
     public void addAdditionalSaveData(CompoundTag compound) {
         super.addAdditionalSaveData(compound);
-        compound.putInt("Faction", this.getFaction().id());
+        this.saveCommonMechData(compound);
         compound.putByte("DeployState", this.getDeployState());
         compound.putFloat("DeployProgress", this.getDeployProgress());
         compound.putInt("DeployTimer", this.deployTimerTicks);
-        compound.putFloat("RightHeat", this.rightArm.heat);
-        compound.putBoolean("RightOverheated", this.rightArm.overheated);
-        compound.putFloat("LeftHeat", this.leftArm.heat);
-        compound.putBoolean("LeftOverheated", this.leftArm.overheated);
-        this.saveMechWeapons(compound);
     }
 
     @Override
     public void readAdditionalSaveData(CompoundTag compound) {
         super.readAdditionalSaveData(compound);
-        if (compound.contains("Faction")) {
-            int id = compound.getInt("Faction");
-            Faction[] values = Faction.values();
-            this.setFaction(id >= 0 && id < values.length ? values[id] : Faction.EMERALD);
-        }
+        this.loadCommonMechData(compound);
         byte savedDeploy = compound.getByte("DeployState");
         if (savedDeploy == DEPLOY_ANCHORED || savedDeploy == DEPLOY_DEPLOYING || savedDeploy == DEPLOY_UNDEPLOYING) {
             this.entityData.set(DATA_DEPLOY_STATE, savedDeploy);
@@ -1655,16 +1328,6 @@ public class BastionMechEntity extends AbstractModularMechEntity {
                 this.applyAnchoredModifiers();
             }
         }
-        this.rightArm.heat = Mth.clamp(compound.getFloat("RightHeat"), 0.0F, 100.0F);
-        this.rightArm.overheated = compound.getBoolean("RightOverheated");
-        this.leftArm.heat = Mth.clamp(compound.getFloat("LeftHeat"), 0.0F, 100.0F);
-        this.leftArm.overheated = compound.getBoolean("LeftOverheated");
-        this.entityData.set(DATA_RIGHT_HEAT, this.rightArm.heat);
-        this.entityData.set(DATA_RIGHT_OVERHEATED, this.rightArm.overheated);
-        this.entityData.set(DATA_LEFT_HEAT, this.leftArm.heat);
-        this.entityData.set(DATA_LEFT_OVERHEATED, this.leftArm.overheated);
-
-        this.loadMechWeapons(compound);
         this.entityData.set(DATA_RIGHT_ARM_WEAPON, sanitizeSlotKind(this.weaponInventory.getItem(SLOT_RIGHT_ARM), MechSlotType.ARM_WEAPON).id());
         this.entityData.set(DATA_LEFT_ARM_WEAPON, sanitizeSlotKind(this.weaponInventory.getItem(SLOT_LEFT_ARM), MechSlotType.ARM_WEAPON).id());
         this.entityData.set(DATA_LEFT_SHOULDER_WEAPON, sanitizeSlotKind(this.weaponInventory.getItem(SLOT_LEFT_SHOULDER), MechSlotType.SHOULDER_WEAPON).id());
@@ -1693,359 +1356,16 @@ public class BastionMechEntity extends AbstractModularMechEntity {
         return this.animCache;
     }
 
-    private static boolean hasColliderBlock(Level level, Vec3 start, Vec3 end) {
-        return level.clip(new ClipContext(
-                start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()
-        )).getType() != HitResult.Type.MISS;
-    }
-
-    // -------------------------------------------------------------------------
-    // Per-Arm & Per-Shoulder Runtimes
-    // -------------------------------------------------------------------------
-    public static final class ArmRuntime {
-        public final int sideSign; // +1 right, -1 left
-        public final float stowedMinYawDeg;
-        public final float stowedMaxYawDeg;
-        public final float anchoredMinYawDeg;
-        public final float anchoredMaxYawDeg;
-        public final EntityDataAccessor<Byte> weaponAcc;
-        public final EntityDataAccessor<Boolean> activeAcc;
-        public final EntityDataAccessor<Boolean> firingAcc;
-        public final EntityDataAccessor<Float> relYawAcc;
-        public final EntityDataAccessor<Float> pitchAcc;
-        public final EntityDataAccessor<Float> heatAcc;
-        public final EntityDataAccessor<Boolean> overheatedAcc;
-        public final EntityDataAccessor<Integer> fireSeqAcc;
-        public final EntityDataAccessor<Integer> sawTargetIdAcc;
-
-        private float heat = 0.0F;
-        private boolean overheated = false;
-        private int spinUpTicks = 0;
-        private int gatlingAccum = 0;
-        private int cooldownTicks = 0;
-        private int meleeCooldownTicks = 0;
-        private int burstRemaining = 0;
-        private int burstShotDelay = 0;
-        private int soundCooldown = 0;
-        private int spinSoundCooldown = 0;
-        private int targetEntityId = -1;
-        private final ChainfistBehavior.ArmChannel chainChannel;
-
-        private float prevBarrelSpin = 0.0F;
-        private float barrelSpin = 0.0F;
-        private float barrelSpinSpeed = 0.0F;
-        private float prevRelYaw = 0.0F;
-        private float clientRelYaw = 0.0F;
-        private float prevPitch = 0.0F;
-        private float clientPitch = 0.0F;
-        private float prevRecoil = 0.0F;
-        private float recoil = 0.0F;
-        private int lastFireSeq = 0;
-
-        ArmRuntime(
-                int sideSign, float stowedMinYawDeg, float stowedMaxYawDeg, float anchoredMinYawDeg, float anchoredMaxYawDeg,
-                EntityDataAccessor<Byte> weaponAcc, EntityDataAccessor<Boolean> activeAcc, EntityDataAccessor<Boolean> firingAcc,
-                EntityDataAccessor<Float> relYawAcc, EntityDataAccessor<Float> pitchAcc, EntityDataAccessor<Float> heatAcc,
-                EntityDataAccessor<Boolean> overheatedAcc, EntityDataAccessor<Integer> fireSeqAcc,
-                EntityDataAccessor<Byte> chainStateAcc, EntityDataAccessor<Float> chainRampAcc,
-                EntityDataAccessor<Integer> sawTargetIdAcc, Supplier<SynchedEntityData> dataSupplier,
-                BooleanSupplier chainfistEquippedSupplier
-        ) {
-            this.sideSign = sideSign;
-            this.stowedMinYawDeg = stowedMinYawDeg;
-            this.stowedMaxYawDeg = stowedMaxYawDeg;
-            this.anchoredMinYawDeg = anchoredMinYawDeg;
-            this.anchoredMaxYawDeg = anchoredMaxYawDeg;
-            this.weaponAcc = weaponAcc;
-            this.activeAcc = activeAcc;
-            this.firingAcc = firingAcc;
-            this.relYawAcc = relYawAcc;
-            this.pitchAcc = pitchAcc;
-            this.heatAcc = heatAcc;
-            this.overheatedAcc = overheatedAcc;
-            this.fireSeqAcc = fireSeqAcc;
-            this.sawTargetIdAcc = sawTargetIdAcc;
-            this.chainChannel = new ChainfistBehavior.ArmChannel(
-                    sideSign, chainStateAcc, chainRampAcc, sawTargetIdAcc, fireSeqAcc,
-                    chainfistEquippedSupplier, () -> this.meleeCooldownTicks, cd -> this.meleeCooldownTicks = cd,
-                    (active, firing) -> this.setActiveFiring(dataSupplier.get(), active, firing)
-            );
-        }
-
-        public float minYawDeg(boolean anchored) {
-            return anchored ? this.anchoredMinYawDeg : this.stowedMinYawDeg;
-        }
-
-        public float maxYawDeg(boolean anchored) {
-            return anchored ? this.anchoredMaxYawDeg : this.stowedMaxYawDeg;
-        }
-
-        public ChainfistBehavior.ArmChannel getChainChannel() {
-            return this.chainChannel;
-        }
-
-        void resetChainfistState(SynchedEntityData data) {
-            this.soundCooldown = 0;
-            this.chainChannel.resetServerState(data);
-        }
-
-        void resetCombatState(SynchedEntityData data) {
-            this.spinUpTicks = 0;
-            this.gatlingAccum = 0;
-            this.burstRemaining = 0;
-            this.burstShotDelay = 0;
-            this.targetEntityId = -1;
-            this.resetChainfistState(data);
-            data.set(this.activeAcc, false);
-            data.set(this.firingAcc, false);
-        }
-
-        void onWeaponSwapped(SynchedEntityData data) {
-            this.heat = 0.0F;
-            this.overheated = false;
-            this.cooldownTicks = 0;
-            this.meleeCooldownTicks = 0;
-            data.set(this.heatAcc, 0.0F);
-            data.set(this.overheatedAcc, false);
-            this.resetCombatState(data);
-        }
-
-        void setActiveFiring(SynchedEntityData data, boolean active, boolean firing) {
-            data.set(this.activeAcc, active);
-            data.set(this.firingAcc, firing);
-        }
-
-        public boolean isActiveClient(SynchedEntityData data) {
-            return data.get(this.activeAcc);
-        }
-
-        void tickClient(SynchedEntityData data, MechWeaponKind kind, boolean targetLocked) {
-            this.prevBarrelSpin = this.barrelSpin;
-            ChainfistBehavior.tickClientArm(data, this.chainChannel, targetLocked);
-            if (kind == MechWeaponKind.ARM_GATLING || kind == MechWeaponKind.ARM_CHAINFIST) {
-                float targetSpeed = kind == MechWeaponKind.ARM_CHAINFIST
-                        ? ChainfistBehavior.computeTargetSpinSpeed(
-                                this.chainChannel.getState(data),
-                                Mth.clamp(this.chainChannel.getRamp(data), 1.0F, ChainfistBehavior.SAW_MAX_RAMP),
-                                targetLocked)
-                        : (data.get(this.firingAcc) ? 1.15F : (data.get(this.activeAcc) ? 0.55F : 0.0F));
-                if (targetSpeed > 0.0F) {
-                    this.barrelSpinSpeed = Mth.lerp(0.36F, this.barrelSpinSpeed, targetSpeed);
-                } else {
-                    this.barrelSpinSpeed *= 0.88F;
-                    if (this.barrelSpinSpeed < 0.005F) {
-                        this.barrelSpinSpeed = 0.0F;
-                    }
-                }
-                this.barrelSpin = (this.barrelSpin + this.barrelSpinSpeed) % (Mth.TWO_PI * 16.0F);
-            } else {
-                this.barrelSpinSpeed = 0.0F;
-            }
-            this.prevRelYaw = this.clientRelYaw;
-            this.prevPitch = this.clientPitch;
-            this.clientRelYaw = Mth.lerp(0.72F, this.clientRelYaw, data.get(this.relYawAcc));
-            this.clientPitch = Mth.lerp(0.72F, this.clientPitch, data.get(this.pitchAcc));
-            this.prevRecoil = this.recoil;
-            int seq = data.get(this.fireSeqAcc);
-            if (seq != this.lastFireSeq) {
-                this.lastFireSeq = seq;
-                this.recoil = 1.0F;
-            } else {
-                float decay = kind == MechWeaponKind.ARM_GATLING ? 0.45F : (kind == MechWeaponKind.ARM_PILE_BUNKER ? 0.09F : 0.20F);
-                this.recoil = Math.max(0.0F, this.recoil - decay);
-            }
-        }
-
-        public float getInterpolatedBarrelSpin(float pt) { return Mth.lerp(pt, this.prevBarrelSpin, this.barrelSpin); }
-        public float getInterpolatedRelYaw(float pt) { return Mth.lerp(pt, this.prevRelYaw, this.clientRelYaw); }
-        public float getInterpolatedPitch(float pt) { return Mth.lerp(pt, this.prevPitch, this.clientPitch); }
-        public float getInterpolatedRecoil(float pt) { return Mth.lerp(pt, this.prevRecoil, this.recoil); }
-    }
-
-    public static final class ShoulderRuntime {
-        public final int sideSign; // -1 left, +1 right
-        public final float stowedMinYawDeg;
-        public final float stowedMaxYawDeg;
-        public final float anchoredMinYawDeg;
-        public final float anchoredMaxYawDeg;
-        public final EntityDataAccessor<Byte> missilePhaseAcc;
-        public final EntityDataAccessor<Float> relYawAcc;
-        public final EntityDataAccessor<Float> pitchAcc;
-        public final EntityDataAccessor<Integer> fireSeqAcc;
-        public final EntityDataAccessor<Boolean> chargingAcc;
-
-        private int howitzerCooldown = 25;
-        private int amCooldown = 20;
-        private int amChargeTimer = 0;
-        private int missileCooldown = 40;
-        private int pendingMissileCooldown = MISSILE_COOLDOWN_TICKS;
-        private int missileStowTimer = 0;
-        private int missilePhaseTimer = 0;
-        private int missileScanCooldown = 0;
-        private int salvoRemaining = 0;
-        private int salvoFiredCount = 0;
-        private int salvoDelay = 0;
-        private int nextTubeIndex = 0;
-        private int targetId = -1;
-        private int[] plannedSalvoTargetIds = new int[MISSILE_SALVO_SIZE];
-        private final Set<Integer> committedSalvoTargetIds = new LinkedHashSet<>();
-        private final Map<Integer, Integer> firedCountByTargetId = new HashMap<>();
-
-        private float prevLidOpen = 0.0F;
-        private float lidOpen = 0.0F;
-        private float prevPodElev = 0.0F;
-        private float podElev = 0.0F;
-        private float prevRelYaw = 0.0F;
-        private float clientRelYaw = 0.0F;
-        private float prevPitch = 0.0F;
-        private float clientPitch = 0.0F;
-        private float prevRecoil = 0.0F;
-        private float recoil = 0.0F;
-        private int lastFireSeq = 0;
-
-        ShoulderRuntime(
-                int sideSign, float stowedMinYawDeg, float stowedMaxYawDeg, float anchoredMinYawDeg, float anchoredMaxYawDeg,
-                EntityDataAccessor<Byte> missilePhaseAcc, EntityDataAccessor<Float> relYawAcc, EntityDataAccessor<Float> pitchAcc,
-                EntityDataAccessor<Integer> fireSeqAcc, EntityDataAccessor<Boolean> chargingAcc
-        ) {
-            this.sideSign = sideSign;
-            this.stowedMinYawDeg = stowedMinYawDeg;
-            this.stowedMaxYawDeg = stowedMaxYawDeg;
-            this.anchoredMinYawDeg = anchoredMinYawDeg;
-            this.anchoredMaxYawDeg = anchoredMaxYawDeg;
-            this.missilePhaseAcc = missilePhaseAcc;
-            this.relYawAcc = relYawAcc;
-            this.pitchAcc = pitchAcc;
-            this.fireSeqAcc = fireSeqAcc;
-            this.chargingAcc = chargingAcc;
-        }
-
-        public float minYawDeg(boolean anchored) {
-            return anchored ? this.anchoredMinYawDeg : this.stowedMinYawDeg;
-        }
-
-        public float maxYawDeg(boolean anchored) {
-            return anchored ? this.anchoredMaxYawDeg : this.stowedMaxYawDeg;
-        }
-
-        public boolean isMissileLaunching(SynchedEntityData data, MechWeaponKind kind) {
-            if (kind != MechWeaponKind.SHOULDER_MISSILE_POD) {
-                return false;
-            }
-            byte phase = data.get(this.missilePhaseAcc);
-            return phase == MISSILE_PHASE_OPENING || phase == MISSILE_PHASE_ELEVATING || phase == MISSILE_PHASE_FIRING;
-        }
-
-        public boolean isMissileReady(SynchedEntityData data, MechWeaponKind kind) {
-            return kind == MechWeaponKind.SHOULDER_MISSILE_POD
-                    && data.get(this.missilePhaseAcc) == MISSILE_PHASE_COOLDOWN
-                    && this.missileCooldown <= 0;
-        }
-
-        void onWeaponSwapped(SynchedEntityData data) {
-            data.set(this.chargingAcc, false);
-            data.set(this.relYawAcc, 0.0F);
-            data.set(this.pitchAcc, 0.0F);
-            data.set(this.missilePhaseAcc, MISSILE_PHASE_COOLDOWN);
-            this.amChargeTimer = 0;
-            this.missileCooldown = 20;
-            this.missileStowTimer = 0;
-            this.salvoRemaining = 0;
-            this.salvoFiredCount = 0;
-            this.committedSalvoTargetIds.clear();
-        }
-
-        void beginStowing(ServerLevel level, BastionMechEntity mech, SynchedEntityData data, boolean fullCooldown) {
-            byte cur = data.get(this.missilePhaseAcc);
-            if (cur == MISSILE_PHASE_STOWING || cur == MISSILE_PHASE_COOLDOWN) {
-                return;
-            }
-            int cd = fullCooldown
-                    ? (mech.isAnchored() ? Math.round(MISSILE_COOLDOWN_TICKS * 0.80F) : MISSILE_COOLDOWN_TICKS)
-                    : 0;
-            this.pendingMissileCooldown = cd;
-            data.set(this.missilePhaseAcc, MISSILE_PHASE_STOWING);
-            this.missileStowTimer = MISSILE_STOW_TICKS;
-            level.playSound(null, mech.getX(), mech.getY() + 3.0D, mech.getZ(), SoundEvents.PISTON_CONTRACT, SoundSource.HOSTILE, 0.85F, 1.05F);
-        }
-
-        void tickMissileCoolingAndStow(ServerLevel level, BastionMechEntity mech, SynchedEntityData data, MechWeaponKind kind) {
-            if (kind == MechWeaponKind.SHOULDER_MISSILE_POD) {
-                byte phase = data.get(this.missilePhaseAcc);
-                if (phase == MISSILE_PHASE_COOLDOWN) {
-                    if (this.missileCooldown > 0) {
-                        this.missileCooldown--;
-                    }
-                } else if (phase == MISSILE_PHASE_STOWING) {
-                    this.missileStowTimer--;
-                    if (this.missileStowTimer <= 0) {
-                        data.set(this.missilePhaseAcc, MISSILE_PHASE_COOLDOWN);
-                        this.missileCooldown = this.pendingMissileCooldown;
-                        this.pendingMissileCooldown = MISSILE_COOLDOWN_TICKS;
-                    }
-                }
-            } else if (data.get(this.missilePhaseAcc) != MISSILE_PHASE_COOLDOWN) {
-                data.set(this.missilePhaseAcc, MISSILE_PHASE_COOLDOWN);
-            }
-        }
-
-        void tickClient(SynchedEntityData data, MechWeaponKind kind) {
-            this.prevLidOpen = this.lidOpen;
-            this.prevPodElev = this.podElev;
-            if (kind == MechWeaponKind.SHOULDER_MISSILE_POD) {
-                byte phase = data.get(this.missilePhaseAcc);
-                switch (phase) {
-                    case MISSILE_PHASE_OPENING -> {
-                        this.lidOpen = Mth.approach(this.lidOpen, 1.0F, 0.19F);
-                        this.podElev = Mth.approach(this.podElev, 0.0F, 0.08F);
-                    }
-                    case MISSILE_PHASE_ELEVATING, MISSILE_PHASE_FIRING -> {
-                        this.lidOpen = 1.0F;
-                        this.podElev = Mth.approach(this.podElev, MAX_POD_ELEV_RAD, 0.075F);
-                    }
-                    default -> {
-                        this.podElev = Mth.approach(this.podElev, 0.0F, 0.085F);
-                        if (this.podElev < 0.08F) {
-                            this.lidOpen = Mth.approach(this.lidOpen, 0.0F, 0.19F);
-                        }
-                    }
-                }
-            } else {
-                this.lidOpen = 0.0F;
-                this.podElev = 0.0F;
-            }
-            this.prevRelYaw = this.clientRelYaw;
-            this.prevPitch = this.clientPitch;
-            this.clientRelYaw = Mth.lerp(0.55F, this.clientRelYaw, data.get(this.relYawAcc));
-            this.clientPitch = Mth.lerp(0.55F, this.clientPitch, data.get(this.pitchAcc));
-            this.prevRecoil = this.recoil;
-            int seq = data.get(this.fireSeqAcc);
-            if (seq != this.lastFireSeq) {
-                this.lastFireSeq = seq;
-                this.recoil = 1.0F;
-            } else {
-                this.recoil = Math.max(0.0F, this.recoil - 0.14F);
-            }
-        }
-
-        public float getInterpolatedLidOpen(float pt) { return Mth.lerp(pt, this.prevLidOpen, this.lidOpen); }
-        public float getInterpolatedPodElev(float pt) { return Mth.lerp(pt, this.prevPodElev, this.podElev); }
-        public float getInterpolatedRelYaw(float pt) { return Mth.lerp(pt, this.prevRelYaw, this.clientRelYaw); }
-        public float getInterpolatedPitch(float pt) { return Mth.lerp(pt, this.prevPitch, this.clientPitch); }
-        public float getInterpolatedRecoil(float pt) { return Mth.lerp(pt, this.prevRecoil, this.recoil); }
-    }
-
     // -------------------------------------------------------------------------
     // Bastion Combat AI Goal (Deploy/Undeploy, 5-Slot Dispatch, Staggered Salvos)
     // -------------------------------------------------------------------------
     private static final class BastionCombatGoal extends Goal {
         private final BastionMechEntity mech;
+        private final MechMeleeStepState meleeState = new MechMeleeStepState();
 
         private int noTargetTicks = 0;
         private int outOfRangeTicks = 0;
         private int rearThreatTicks = 0;
-        private int heavyMeleeStaggerTicks = 0;
-        private boolean nextBareSwingLeft = true;
 
         private int railgunCooldown = 30;
         private int railgunChargeTimer = 0;
@@ -2092,7 +1412,7 @@ public class BastionMechEntity extends AbstractModularMechEntity {
         @Override
         public void stop() {
             this.mech.getNavigation().stop();
-            this.mech.combatBodyLockActive = false;
+            this.mech.clearCombatBodyLock();
             this.mech.rightArm.resetCombatState(this.mech.entityData);
             this.mech.leftArm.resetCombatState(this.mech.entityData);
             this.railgunChargeTimer = 0;
@@ -2118,49 +1438,39 @@ public class BastionMechEntity extends AbstractModularMechEntity {
             boolean anchored = deployState == DEPLOY_ANCHORED;
             boolean inTransition = deployState == DEPLOY_DEPLOYING || deployState == DEPLOY_UNDEPLOYING;
 
-            // Body rotation: slow in stowed (8°/12°), very slow in anchored (4°/6°), ultra-slow in transition (3°)
             if (hasPrimary) {
                 double distSqr = this.mech.distanceToSqr(primary);
                 float turnSpeed = inTransition ? 3.0F
                         : (anchored ? (distSqr <= 64.0D ? 6.0F : 4.0F) : (distSqr <= 64.0D ? 12.0F : 8.0F));
                 CombatFacingGuard.turnBodyTowardTarget(this.mech, primary, turnSpeed, 20.0F);
                 this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
-            } else if (anchored) {
-                this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
-            } else if (this.mech.isAnyChainfistFinishingSwing()) {
+            } else if (anchored || this.mech.isAnyChainfistFinishingSwing()) {
                 this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
             } else {
-                this.mech.combatBodyLockActive = false;
+                this.mech.clearCombatBodyLock();
             }
 
-            // Evaluate Deploy / Undeploy decision
             this.tickDeployPolicy(level, primary, hasPrimary);
+            this.mech.tickDualMeleeArms(level, hasPrimary ? primary : null, this.meleeState);
 
-            // Defensive close-range arm melee (or pure melee if no ranged/back weapon)
-            this.tickMeleeArms(level, hasPrimary ? primary : null);
-
-            // While transitioning deploy legs, suspend heavy dorsal/arm firing? Arms/shoulders can still defend if stowed/anchored
             if (hasPrimary) {
                 this.updateMovementStance(primary, deployState);
-                this.tickDualArms(level, primary, anchored);
+                this.mech.tickDualRangedArms(level, primary, anchored, anchored ? 110.0D : 55.0D);
             } else {
                 this.mech.getNavigation().stop();
                 this.mech.rightArm.resetCombatState(this.mech.entityData);
                 this.mech.leftArm.resetCombatState(this.mech.entityData);
             }
 
-            // Dual Shoulders (independent, max 1 shield generator, staggered missiles, +20% range & -20% CD when anchored)
             this.tickShoulderSlot(level, this.mech.leftShoulder, this.mech.getLeftShoulderWeapon(), primary, anchored);
             this.tickShoulderSlot(level, this.mech.rightShoulder, this.mech.getRightShoulderWeapon(), primary, anchored);
-
-            // Dorsal Back Deployable Weapon (STRICTLY locked unless DEPLOY_ANCHORED!)
             this.tickBackDeployWeapon(level, primary, anchored);
         }
 
         private void decrementCooldowns() {
             if (this.mech.rightArm.meleeCooldownTicks > 0) this.mech.rightArm.meleeCooldownTicks--;
             if (this.mech.leftArm.meleeCooldownTicks > 0) this.mech.leftArm.meleeCooldownTicks--;
-            if (this.heavyMeleeStaggerTicks > 0) this.heavyMeleeStaggerTicks--;
+            this.meleeState.tickCooldown();
             if (this.mech.leftShoulder.howitzerCooldown > 0) this.mech.leftShoulder.howitzerCooldown--;
             if (this.mech.leftShoulder.amCooldown > 0) this.mech.leftShoulder.amCooldown--;
             if (this.mech.leftShoulder.missileScanCooldown > 0) this.mech.leftShoulder.missileScanCooldown--;
@@ -2260,7 +1570,6 @@ public class BastionMechEntity extends AbstractModularMechEntity {
                 }
                 return;
             }
-            // Ranged / Siege Bastion walks until within effective deploy range + LOS (NEVER commits melee charge like HeavyMech)
             double engageDist = this.mech.getBackWeapon().isBackDeployWeapon()
                     ? this.mech.getBackWeapon().preferredRange()
                     : 38.0D;
@@ -2273,277 +1582,14 @@ public class BastionMechEntity extends AbstractModularMechEntity {
         }
 
         // ---------------------------------------------------------------------
-        // Melee Dispatch (Defensive Counter when Ranged/Back Weapons Mounted)
-        // ---------------------------------------------------------------------
-        private void tickMeleeArms(ServerLevel level, @Nullable LivingEntity primary) {
-            if (!this.mech.canUseMeleeSlam()) {
-                return;
-            }
-            MechWeaponKind rightKind = this.mech.getRightArmWeapon();
-            MechWeaponKind leftKind = this.mech.getLeftArmWeapon();
-
-            if (rightKind == MechWeaponKind.NONE && leftKind == MechWeaponKind.NONE) {
-                if (this.mech.rightArm.meleeCooldownTicks <= 0) {
-                    LivingEntity bare = this.findMeleeTarget(level, MELEE_AOE_RANGE, 55.0F, MechWeaponKind.NONE, primary);
-                    if (bare != null) {
-                        this.mech.rightArm.meleeCooldownTicks = MELEE_COOLDOWN_TICKS;
-                        this.mech.executeFanMeleeSlam(level, this.nextBareSwingLeft);
-                        this.nextBareSwingLeft = !this.nextBareSwingLeft;
-                    }
-                }
-                return;
-            }
-
-            if (rightKind.isMeleeArmWeapon()) {
-                this.tickSingleMeleeArm(level, this.mech.rightArm, rightKind, this.mech.leftArm, leftKind, primary);
-            }
-            if (leftKind.isMeleeArmWeapon()) {
-                this.tickSingleMeleeArm(level, this.mech.leftArm, leftKind, this.mech.rightArm, rightKind, primary);
-            }
-            boolean bareUnlocked = MechMeleePolicy.isBareHandUnlocked(
-                    new MechMeleePolicy.MeleeArmStatus(rightKind, this.mech.rightArm.meleeCooldownTicks,
-                            rightKind == MechWeaponKind.ARM_CHAINFIST && this.mech.rightArm.chainChannel.isActivelyExecuting(this.mech.entityData)),
-                    new MechMeleePolicy.MeleeArmStatus(leftKind, this.mech.leftArm.meleeCooldownTicks,
-                            leftKind == MechWeaponKind.ARM_CHAINFIST && this.mech.leftArm.chainChannel.isActivelyExecuting(this.mech.entityData))
-            );
-            if (bareUnlocked) {
-                if (rightKind == MechWeaponKind.NONE) {
-                    this.tickSingleMeleeArm(level, this.mech.rightArm, rightKind, this.mech.leftArm, leftKind, primary);
-                }
-                if (leftKind == MechWeaponKind.NONE) {
-                    this.tickSingleMeleeArm(level, this.mech.leftArm, leftKind, this.mech.rightArm, rightKind, primary);
-                }
-            }
-        }
-
-        private void tickSingleMeleeArm(
-                ServerLevel level, ArmRuntime arm, MechWeaponKind kind, ArmRuntime otherArm, MechWeaponKind otherKind, @Nullable LivingEntity primary
-        ) {
-            if (arm.soundCooldown > 0 && kind.isMeleeArmWeapon()) {
-                arm.soundCooldown--;
-            }
-            switch (kind) {
-                case ARM_CHAINFIST -> ChainfistBehavior.tickServerArm(level, this.mech, arm.chainChannel, primary);
-                case ARM_SEISMIC_HAMMER -> {
-                    if (arm.meleeCooldownTicks > 0 || this.heavyMeleeStaggerTicks > 0) return;
-                    LivingEntity victim = this.findMeleeTarget(level, SEISMIC_HAMMER_RANGE, 75.0F, kind, primary);
-                    if (victim != null) {
-                        arm.meleeCooldownTicks = SEISMIC_HAMMER_COOLDOWN_TICKS;
-                        this.heavyMeleeStaggerTicks = 12;
-                        this.mech.executeSeismicHammerSlam(level, arm, victim);
-                    }
-                }
-                case ARM_PILE_BUNKER -> {
-                    if (arm.meleeCooldownTicks > 0 || this.heavyMeleeStaggerTicks > 0) return;
-                    LivingEntity victim = this.findMeleeTarget(level, PILE_BUNKER_RANGE, 65.0F, kind, primary);
-                    if (victim != null) {
-                        arm.meleeCooldownTicks = PILE_BUNKER_COOLDOWN_TICKS;
-                        this.heavyMeleeStaggerTicks = 12;
-                        this.mech.executePileBunkerThrust(level, arm, victim);
-                    }
-                }
-                case NONE -> {
-                    if (arm.meleeCooldownTicks > 0 || this.heavyMeleeStaggerTicks > 0) return;
-                    LivingEntity victim = this.findMeleeTarget(level, MELEE_AOE_RANGE, 60.0F, kind, primary);
-                    if (victim != null) {
-                        arm.meleeCooldownTicks = MELEE_COOLDOWN_TICKS;
-                        this.heavyMeleeStaggerTicks = 10;
-                        this.mech.executeFanMeleeSlam(level, arm.sideSign < 0);
-                    }
-                }
-                default -> {}
-            }
-        }
-
-        @Nullable
-        private LivingEntity findMeleeTarget(ServerLevel level, double range, float halfAngleDeg, MechWeaponKind kind, @Nullable LivingEntity primary) {
-            Faction myFaction = this.mech.getFaction();
-            double rangeSqr = range * range;
-            AABB box = this.mech.getBoundingBox().inflate(range, 2.0D, range);
-            List<LivingEntity> candidates = level.getEntitiesOfClass(LivingEntity.class, box, c ->
-                    c != this.mech && c.isAlive() && !c.isSpectator()
-                            && myFaction.isHostileTo(IFactionUnit.resolveFaction(c))
-                            && this.mech.distanceToSqr(c) <= rangeSqr
-                            && (this.mech.distanceToSqr(c) <= 1.8D * 1.8D || CombatFacingGuard.isFacingTarget(this.mech, c, halfAngleDeg))
-            );
-            return candidates.stream().min(Comparator.comparingDouble(this.mech::distanceToSqr)).orElse(null);
-        }
-
-        // ---------------------------------------------------------------------
-        // Dual Ranged Arms (Asymmetric Firing Arcs Widened When Anchored)
-        // ---------------------------------------------------------------------
-        private void tickDualArms(ServerLevel level, LivingEntity primary, boolean anchored) {
-            MechWeaponKind rightKind = this.mech.getRightArmWeapon();
-            MechWeaponKind leftKind = this.mech.getLeftArmWeapon();
-            boolean rightRanged = rightKind.isRangedArmWeapon();
-            boolean leftRanged = leftKind.isRangedArmWeapon();
-            if (!rightRanged) {
-                if (!rightKind.isMeleeArmWeapon()) this.mech.rightArm.resetCombatState(this.mech.entityData);
-                this.mech.relaxArmGimbal(this.mech.rightArm);
-            }
-            if (!leftRanged) {
-                if (!leftKind.isMeleeArmWeapon()) this.mech.leftArm.resetCombatState(this.mech.entityData);
-                this.mech.relaxArmGimbal(this.mech.leftArm);
-            }
-            if (!rightRanged && !leftRanged) {
-                return;
-            }
-
-            double scanRadius = Math.max(rightRanged ? rightKind.effectiveRange() : 0.0D, leftRanged ? leftKind.effectiveRange() : 0.0D);
-            double coneCos = Math.cos(Math.toRadians(anchored ? 110.0D : 55.0D));
-            Vec3 bodyFwd = this.mech.getHorizontalForward();
-            AABB box = this.mech.getBoundingBox().inflate(scanRadius, 20.0D, scanRadius);
-            List<LivingEntity> pool = level.getEntitiesOfClass(LivingEntity.class, box, c -> {
-                if (c == this.mech || !c.isAlive() || c.isSpectator()) return false;
-                if (!this.mech.getFaction().isHostileTo(IFactionUnit.resolveFaction(c))) return false;
-                if (this.mech.distanceToSqr(c) > scanRadius * scanRadius) return false;
-                Vec3 horiz = new Vec3(c.getX() - this.mech.getX(), 0.0D, c.getZ() - this.mech.getZ());
-                if (horiz.lengthSqr() > 1.0E-4D && bodyFwd.dot(horiz.normalize()) < coneCos) return false;
-                return this.mech.getSensing().hasLineOfSight(c);
-            });
-            if (primary.isAlive() && this.mech.getSensing().hasLineOfSight(primary) && !pool.contains(primary)) {
-                pool.add(primary);
-            }
-
-            LivingEntity rightTarget = rightRanged ? this.pickArmTarget(this.mech.rightArm, rightKind, pool, -1, anchored) : null;
-            int claimed = rightTarget != null ? rightTarget.getId() : -1;
-            LivingEntity leftTarget = leftRanged ? this.pickArmTarget(this.mech.leftArm, leftKind, pool, claimed, anchored) : null;
-
-            this.tickSingleRangedArm(level, this.mech.rightArm, rightKind, rightTarget, anchored);
-            this.tickSingleRangedArm(level, this.mech.leftArm, leftKind, leftTarget, anchored);
-        }
-
-        @Nullable
-        private LivingEntity pickArmTarget(ArmRuntime arm, MechWeaponKind kind, List<LivingEntity> pool, int claimedId, boolean anchored) {
-            if (pool.isEmpty()) return null;
-            double maxRangeSqr = kind.effectiveRange() * kind.effectiveRange();
-            float minYaw = arm.minYawDeg(anchored);
-            float maxYaw = arm.maxYawDeg(anchored);
-            LivingEntity best = null;
-            double bestScore = -Double.MAX_VALUE;
-            for (LivingEntity c : pool) {
-                double d2 = this.mech.distanceToSqr(c);
-                if (d2 > maxRangeSqr) continue;
-                Vec3 delta = c.getBoundingBox().getCenter().subtract(this.mech.getArmGimbalPos(arm));
-                float worldYaw = (float) (Mth.atan2(-delta.x, delta.z) * Mth.RAD_TO_DEG);
-                float relYaw = Mth.wrapDegrees(worldYaw - this.mech.yBodyRot);
-                if (relYaw < minYaw - 5.0F || relYaw > maxYaw + 5.0F) continue;
-
-                double score = 50.0D - Math.sqrt(d2) * 1.1D;
-                ShellStats stats = kind.primaryShellStats();
-                float mult = stats != null ? stats.damageProfile().computeMultiplier(c) : 1.0F;
-                if (mult <= 0.15F) {
-                    score -= 160.0D;
-                } else {
-                    if (UnitTagHelper.isLight(c)) score += 36.0D;
-                    if (UnitTagHelper.isAir(c) && kind != MechWeaponKind.ARM_SHOTGUN) score += 32.0D;
-                }
-                if (c.getId() == arm.targetEntityId) score += 12.0D;
-                if (claimedId != -1 && c.getId() == claimedId) score -= 42.0D;
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = c;
-                }
-            }
-            return best;
-        }
-
-        private void tickSingleRangedArm(ServerLevel level, ArmRuntime arm, MechWeaponKind kind, @Nullable LivingEntity target, boolean anchored) {
-            if (arm.cooldownTicks > 0) arm.cooldownTicks--;
-            if (arm.soundCooldown > 0) arm.soundCooldown--;
-            if (arm.spinSoundCooldown > 0) arm.spinSoundCooldown--;
-            if (!kind.isRangedArmWeapon()) return;
-            if (target == null || !target.isAlive()) {
-                arm.resetCombatState(this.mech.entityData);
-                this.mech.relaxArmGimbal(arm);
-                return;
-            }
-            arm.targetEntityId = target.getId();
-            Vec3 gimbal = this.mech.getArmGimbalPos(arm);
-            Vec3 delta = target.getBoundingBox().getCenter().subtract(gimbal);
-            double hDist = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
-            float desiredRel = Mth.wrapDegrees((float) (Mth.atan2(-delta.x, delta.z) * Mth.RAD_TO_DEG) - this.mech.yBodyRot);
-            float clampedRel = Mth.clamp(desiredRel, arm.minYawDeg(anchored), arm.maxYawDeg(anchored));
-            float desiredPitch = Mth.clamp((float) (-Mth.atan2(delta.y, Math.max(1.0E-4D, hDist)) * Mth.RAD_TO_DEG), -42.0F, 38.0F);
-            float nextRel = Mth.approachDegrees(this.mech.entityData.get(arm.relYawAcc), clampedRel, 15.0F);
-            float nextPitch = Mth.approachDegrees(this.mech.entityData.get(arm.pitchAcc), desiredPitch, 15.0F);
-            this.mech.entityData.set(arm.relYawAcc, nextRel);
-            this.mech.entityData.set(arm.pitchAcc, nextPitch);
-
-            boolean aligned = Math.abs(Mth.wrapDegrees(desiredRel - nextRel)) <= 8.5F && Math.abs(desiredPitch - nextPitch) <= 8.5F;
-            switch (kind) {
-                case ARM_GATLING -> {
-                    if (arm.overheated) {
-                        arm.spinUpTicks = 0; arm.gatlingAccum = 0;
-                        arm.setActiveFiring(this.mech.entityData, false, false);
-                        return;
-                    }
-                    this.mech.entityData.set(arm.activeAcc, true);
-                    if (arm.spinUpTicks < GATLING_SPINUP_TICKS || !aligned) {
-                        if (arm.spinUpTicks < GATLING_SPINUP_TICKS) arm.spinUpTicks++;
-                        this.mech.entityData.set(arm.firingAcc, false);
-                        if (arm.spinUpTicks >= GATLING_SPINUP_TICKS) arm.gatlingAccum = GATLING_ACCUM_DENOM;
-                        return;
-                    }
-                    this.mech.entityData.set(arm.firingAcc, true);
-                    arm.gatlingAccum += GATLING_ACCUM_NUM;
-                    if (arm.gatlingAccum >= GATLING_ACCUM_DENOM) {
-                        arm.gatlingAccum -= GATLING_ACCUM_DENOM;
-                        this.mech.fireArmGatlingRound(level, arm, target);
-                        if (arm.soundCooldown <= 0) {
-                            arm.soundCooldown = 2;
-                            Vec3 muzzle = this.mech.getArmMuzzlePosForTarget(arm, MechWeaponKind.ARM_GATLING, target, level);
-                            level.playSound(null, muzzle.x, muzzle.y, muzzle.z, SoundEvents.FIREWORK_ROCKET_BLAST, SoundSource.HOSTILE, 1.15F, 1.28F);
-                        }
-                        if (arm.overheated) {
-                            arm.spinUpTicks = 0; arm.gatlingAccum = 0;
-                            arm.setActiveFiring(this.mech.entityData, false, false);
-                        }
-                    }
-                }
-                case ARM_SHOTGUN -> {
-                    if (aligned && arm.cooldownTicks <= 0) {
-                        arm.setActiveFiring(this.mech.entityData, true, true);
-                        this.mech.fireArmShotgunBlast(level, arm, target);
-                        arm.cooldownTicks = SHOTGUN_COOLDOWN_TICKS;
-                    } else {
-                        arm.setActiveFiring(this.mech.entityData, true, false);
-                    }
-                }
-                case ARM_BURST_RIFLE -> {
-                    if (arm.burstRemaining > 0) {
-                        if (arm.burstShotDelay > 0) {
-                            arm.burstShotDelay--;
-                            arm.setActiveFiring(this.mech.entityData, true, true);
-                            return;
-                        }
-                        arm.setActiveFiring(this.mech.entityData, true, true);
-                        this.mech.fireArmBurstRound(level, arm, target);
-                        arm.burstRemaining--;
-                        arm.burstShotDelay = arm.burstRemaining > 0 ? BURST_SHOT_INTERVAL_TICKS : 0;
-                        if (arm.burstRemaining == 0) arm.cooldownTicks = BURST_CYCLE_COOLDOWN_TICKS;
-                    } else if (aligned && arm.cooldownTicks <= 0) {
-                        arm.burstRemaining = BURST_SHOT_COUNT - 1;
-                        arm.burstShotDelay = BURST_SHOT_INTERVAL_TICKS;
-                        arm.setActiveFiring(this.mech.entityData, true, true);
-                        this.mech.fireArmBurstRound(level, arm, target);
-                    } else {
-                        arm.setActiveFiring(this.mech.entityData, true, false);
-                    }
-                }
-                default -> {}
-            }
-        }
-
-        // ---------------------------------------------------------------------
         // Dual Mirrored Shoulders (+20% range & -20% CD anchored, staggered missiles)
         // ---------------------------------------------------------------------
         private void tickShoulderSlot(
-                ServerLevel level, ShoulderRuntime sh, MechWeaponKind kind, @Nullable LivingEntity primary, boolean anchored
+                ServerLevel level, MechShoulderRuntime sh, MechWeaponKind kind, @Nullable LivingEntity primary, boolean anchored
         ) {
             if (!kind.isOffensiveShoulderWeapon()) {
                 this.mech.entityData.set(sh.chargingAcc, false);
-                this.mech.relaxShoulderGimbal(sh);
+                sh.relaxGimbal(this.mech.entityData);
                 return;
             }
             if (kind == MechWeaponKind.SHOULDER_MISSILE_POD) {
@@ -2570,11 +1616,11 @@ public class BastionMechEntity extends AbstractModularMechEntity {
             }
         }
 
-        private void tickShoulderHowitzer(ServerLevel level, ShoulderRuntime sh, @Nullable LivingEntity primary, boolean anchored) {
+        private void tickShoulderHowitzer(ServerLevel level, MechShoulderRuntime sh, @Nullable LivingEntity primary, boolean anchored) {
             double maxRange = HOWITZER_MAX_RANGE * (anchored ? 1.20D : 1.0D);
             LivingEntity target = this.pickHowitzerTarget(level, sh, primary, maxRange, anchored);
             if (target == null) {
-                this.mech.relaxShoulderGimbal(sh);
+                sh.relaxGimbal(this.mech.entityData);
                 return;
             }
             Vec3 pivot = this.mech.getShoulderWeaponPivotPos(sh, MechWeaponKind.SHOULDER_HOWITZER);
@@ -2601,7 +1647,7 @@ public class BastionMechEntity extends AbstractModularMechEntity {
 
         @Nullable
         private LivingEntity pickHowitzerTarget(
-                ServerLevel level, ShoulderRuntime sh, @Nullable LivingEntity primary, double maxRange, boolean anchored
+                ServerLevel level, MechShoulderRuntime sh, @Nullable LivingEntity primary, double maxRange, boolean anchored
         ) {
             Faction myFaction = this.mech.getFaction();
             double minR2 = HOWITZER_MIN_RANGE * HOWITZER_MIN_RANGE;
@@ -2632,13 +1678,13 @@ public class BastionMechEntity extends AbstractModularMechEntity {
             return best;
         }
 
-        private void tickShoulderAntiMateriel(ServerLevel level, ShoulderRuntime sh, @Nullable LivingEntity primary, boolean anchored) {
+        private void tickShoulderAntiMateriel(ServerLevel level, MechShoulderRuntime sh, @Nullable LivingEntity primary, boolean anchored) {
             double maxRange = AM_MAX_RANGE * (anchored ? 1.20D : 1.0D);
             LivingEntity target = this.pickAntiMaterielTarget(level, sh, primary, maxRange, anchored);
             if (target == null) {
                 sh.amChargeTimer = 0;
                 this.mech.entityData.set(sh.chargingAcc, false);
-                this.mech.relaxShoulderGimbal(sh);
+                sh.relaxGimbal(this.mech.entityData);
                 return;
             }
             Vec3 pivot = this.mech.getShoulderWeaponPivotPos(sh, MechWeaponKind.SHOULDER_ANTI_MATERIEL);
@@ -2670,7 +1716,7 @@ public class BastionMechEntity extends AbstractModularMechEntity {
 
         @Nullable
         private LivingEntity pickAntiMaterielTarget(
-                ServerLevel level, ShoulderRuntime sh, @Nullable LivingEntity primary, double maxRange, boolean anchored
+                ServerLevel level, MechShoulderRuntime sh, @Nullable LivingEntity primary, double maxRange, boolean anchored
         ) {
             Faction myFaction = this.mech.getFaction();
             double minR2 = AM_MIN_RANGE * AM_MIN_RANGE;
@@ -2702,14 +1748,14 @@ public class BastionMechEntity extends AbstractModularMechEntity {
             return best;
         }
 
-        private boolean hasMissileOverheadClearance(ServerLevel level, ShoulderRuntime sh) {
+        private boolean hasMissileOverheadClearance(ServerLevel level, MechShoulderRuntime sh) {
             Vec3 pivot = this.mech.getShoulderMissilePivotPos(sh);
             Vec3 dir = Vec3.directionFromRotation(-38.0F, this.mech.yBodyRot).normalize();
             return !hasColliderBlock(level, pivot, pivot.add(dir.scale(MISSILE_CLEARANCE_DIST)))
                     && !hasColliderBlock(level, pivot, pivot.add(0.0D, 3.2D, 0.0D));
         }
 
-        private List<LivingEntity> scanMissileTargetPool(ServerLevel level, ShoulderRuntime sh, boolean anchored) {
+        private List<LivingEntity> scanMissileTargetPool(ServerLevel level, MechShoulderRuntime sh, boolean anchored) {
             double maxRange = MISSILE_MAX_RANGE * (anchored ? 1.20D : 1.0D);
             Faction myFaction = this.mech.getFaction();
             float minYaw = sh.minYawDeg(anchored);
@@ -2735,7 +1781,7 @@ public class BastionMechEntity extends AbstractModularMechEntity {
             return qualified;
         }
 
-        private void beginShoulderMissileSalvo(ServerLevel level, ShoulderRuntime sh, List<LivingEntity> pool) {
+        private void beginShoulderMissileSalvo(ServerLevel level, MechShoulderRuntime sh, List<LivingEntity> pool) {
             sh.firedCountByTargetId.clear();
             sh.committedSalvoTargetIds.clear();
             for (int i = 0; i < MISSILE_SALVO_SIZE; i++) {
@@ -2753,7 +1799,8 @@ public class BastionMechEntity extends AbstractModularMechEntity {
                     SoundEvents.IRON_DOOR_OPEN, SoundSource.HOSTILE, 1.0F, 0.75F);
         }
 
-        private void tickShoulderMissileLifecycle(ServerLevel level, ShoulderRuntime sh, boolean anchored) {
+        private void tickShoulderMissileLifecycle(ServerLevel level, MechShoulderRuntime sh, boolean anchored) {
+            int fullCd = anchored ? Math.round(MISSILE_COOLDOWN_TICKS * 0.80F) : MISSILE_COOLDOWN_TICKS;
             byte phase = this.mech.entityData.get(sh.missilePhaseAcc);
             switch (phase) {
                 case MISSILE_PHASE_OPENING -> {
@@ -2776,13 +1823,13 @@ public class BastionMechEntity extends AbstractModularMechEntity {
                         return;
                     }
                     if (sh.salvoRemaining <= 0) {
-                        sh.beginStowing(level, this.mech, this.mech.entityData, true);
+                        sh.beginStowing(level, this.mech, this.mech.entityData, fullCd, 3.0D);
                         return;
                     }
                     LivingEntity tgt = this.resolveSalvoTarget(level, sh, anchored);
                     if (tgt == null) {
                         sh.salvoRemaining = 0;
-                        sh.beginStowing(level, this.mech, this.mech.entityData, sh.salvoFiredCount > 0);
+                        sh.beginStowing(level, this.mech, this.mech.entityData, sh.salvoFiredCount > 0 ? fullCd : 0, 3.0D);
                         return;
                     }
                     if (sh.salvoFiredCount == 0) {
@@ -2795,15 +1842,15 @@ public class BastionMechEntity extends AbstractModularMechEntity {
                     sh.salvoRemaining--;
                     sh.salvoDelay = MISSILE_INTERVAL_TICKS;
                     if (sh.salvoRemaining <= 0) {
-                        sh.beginStowing(level, this.mech, this.mech.entityData, true);
+                        sh.beginStowing(level, this.mech, this.mech.entityData, fullCd, 3.0D);
                     }
                 }
-                default -> sh.beginStowing(level, this.mech, this.mech.entityData, sh.salvoFiredCount > 0);
+                default -> sh.beginStowing(level, this.mech, this.mech.entityData, sh.salvoFiredCount > 0 ? fullCd : 0, 3.0D);
             }
         }
 
         @Nullable
-        private LivingEntity resolveSalvoTarget(ServerLevel level, ShoulderRuntime sh, boolean anchored) {
+        private LivingEntity resolveSalvoTarget(ServerLevel level, MechShoulderRuntime sh, boolean anchored) {
             Entity planned = level.getEntity(sh.plannedSalvoTargetIds[sh.nextTubeIndex]);
             if (planned instanceof LivingEntity living && living.isAlive() && !living.isSpectator()) {
                 return living;

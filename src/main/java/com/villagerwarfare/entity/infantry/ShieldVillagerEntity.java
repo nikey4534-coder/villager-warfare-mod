@@ -3,8 +3,8 @@ package com.villagerwarfare.entity.infantry;
 import com.villagerwarfare.ai.FactionNearestTargetGoal;
 import com.villagerwarfare.combat.CombatFacingGuard;
 import com.villagerwarfare.combat.ControlTenacityHelper;
+import com.villagerwarfare.combat.IDynamicShieldBearer;
 import com.villagerwarfare.combat.RaycastHelper;
-import com.villagerwarfare.entity.common.Faction;
 import com.villagerwarfare.entity.common.IFactionUnit;
 import com.villagerwarfare.entity.projectile.ShellStats;
 import com.villagerwarfare.network.S2CMachineDestructionPayload;
@@ -15,13 +15,11 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
@@ -37,20 +35,17 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
-import software.bernie.geckolib.animatable.GeoEntity;
-import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.animation.AnimatableManager;
 import software.bernie.geckolib.animation.AnimationController;
 import software.bernie.geckolib.animation.PlayState;
 import software.bernie.geckolib.animation.RawAnimation;
-import software.bernie.geckolib.util.GeckoLibUtil;
 
 /**
  * [盾] 防爆盾兵：重型防弹盾（独立 100 血）+ 右手战术手枪 + 贴脸盾击。
  * 正面 ±65° 扇区可强力格挡轻火力与部分高爆冲击；盾牌耐久归零后进入 0.5 秒（10 tick）硬直并抛弃盾牌，
  * 随后切换无盾轻装高机动形态继续作战。
  */
-public class ShieldVillagerEntity extends PathfinderMob implements GeoEntity, IFactionUnit {
+public class ShieldVillagerEntity extends AbstractInfantryEntity implements IDynamicShieldBearer {
     public static final byte STATE_SHIELDED = 0;
     public static final byte STATE_DROPPING = 1;
     public static final byte STATE_UNSHIELDED = 2;
@@ -64,8 +59,6 @@ public class ShieldVillagerEntity extends PathfinderMob implements GeoEntity, IF
     private static final double SHIELDED_KB_RESIST = 0.65D;
     private static final double UNSHIELDED_KB_RESIST = 0.15D;
 
-    private static final EntityDataAccessor<Integer> DATA_FACTION =
-            SynchedEntityData.defineId(ShieldVillagerEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Float> DATA_SHIELD_HP =
             SynchedEntityData.defineId(ShieldVillagerEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Byte> DATA_SHIELD_STATE =
@@ -85,8 +78,6 @@ public class ShieldVillagerEntity extends PathfinderMob implements GeoEntity, IF
     private static final RawAnimation FIRE_UNSHIELDED = RawAnimation.begin().thenPlay("animation.shield_villager.fire_unshielded");
     private static final RawAnimation BASH_ANIM = RawAnimation.begin().thenPlay("animation.shield_villager.bash");
     private static final RawAnimation DROP_SHIELD_ANIM = RawAnimation.begin().thenPlay("animation.shield_villager.drop_shield");
-
-    private final AnimatableInstanceCache animCache = GeckoLibUtil.createInstanceCache(this);
 
     private int shieldDropTicks = 0;
     private int braceHoldTicks = 0;
@@ -110,7 +101,6 @@ public class ShieldVillagerEntity extends PathfinderMob implements GeoEntity, IF
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
-        builder.define(DATA_FACTION, Faction.EMERALD.id());
         builder.define(DATA_SHIELD_HP, MAX_SHIELD_HP);
         builder.define(DATA_SHIELD_STATE, STATE_SHIELDED);
         builder.define(DATA_SHIELD_VISIBLE, true);
@@ -464,42 +454,13 @@ public class ShieldVillagerEntity extends PathfinderMob implements GeoEntity, IF
     }
 
     @Override
-    public Faction getFaction() {
-        int id = this.entityData.get(DATA_FACTION);
-        Faction[] values = Faction.values();
-        return id >= 0 && id < values.length ? values[id] : Faction.EMERALD;
-    }
-
-    @Override
-    public void setFaction(Faction faction) {
-        this.entityData.set(DATA_FACTION, faction.id());
-        this.setTarget(null);
-    }
-
-    @Override
-    public boolean removeWhenFarAway(double distanceToClosestPlayer) {
-        return false;
-    }
-
-    @Override
-    protected SoundEvent getAmbientSound() {
-        return SoundEvents.VILLAGER_AMBIENT;
-    }
-
-    @Override
-    protected SoundEvent getHurtSound(DamageSource damageSource) {
-        return SoundEvents.VILLAGER_HURT;
-    }
-
-    @Override
-    protected SoundEvent getDeathSound() {
-        return SoundEvents.VILLAGER_DEATH;
+    public boolean hasActivePhysicalShield() {
+        return this.shouldRenderShieldBone();
     }
 
     @Override
     public void addAdditionalSaveData(CompoundTag compound) {
         super.addAdditionalSaveData(compound);
-        compound.putInt("Faction", this.getFaction().id());
         compound.putFloat("ShieldHp", this.getShieldHp());
         compound.putByte("ShieldState", this.getShieldState());
         compound.putBoolean("ShieldVisible", this.shouldRenderShieldBone());
@@ -509,11 +470,6 @@ public class ShieldVillagerEntity extends PathfinderMob implements GeoEntity, IF
     @Override
     public void readAdditionalSaveData(CompoundTag compound) {
         super.readAdditionalSaveData(compound);
-        if (compound.contains("Faction")) {
-            int id = compound.getInt("Faction");
-            Faction[] values = Faction.values();
-            this.setFaction(id >= 0 && id < values.length ? values[id] : Faction.EMERALD);
-        }
         float hp = compound.contains("ShieldHp") ? compound.getFloat("ShieldHp") : MAX_SHIELD_HP;
         byte state = compound.contains("ShieldState") ? compound.getByte("ShieldState") : STATE_SHIELDED;
         boolean visible = compound.contains("ShieldVisible") ? compound.getBoolean("ShieldVisible") : (state != STATE_UNSHIELDED);
@@ -542,11 +498,6 @@ public class ShieldVillagerEntity extends PathfinderMob implements GeoEntity, IF
                 .triggerableAnim("fire_unshielded", FIRE_UNSHIELDED)
                 .triggerableAnim("bash", BASH_ANIM)
                 .triggerableAnim("drop_shield", DROP_SHIELD_ANIM));
-    }
-
-    @Override
-    public AnimatableInstanceCache getAnimatableInstanceCache() {
-        return this.animCache;
     }
 
     private static class ShieldCombatGoal extends Goal {

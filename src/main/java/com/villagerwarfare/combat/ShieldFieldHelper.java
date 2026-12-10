@@ -4,9 +4,9 @@ import com.villagerwarfare.combat.WeaponDamageProfile.WeaponTrait;
 import com.villagerwarfare.config.ModServerConfig;
 import com.villagerwarfare.entity.common.Faction;
 import com.villagerwarfare.entity.common.IFactionUnit;
-import com.villagerwarfare.entity.mech.AbstractModularMechEntity;
 import com.villagerwarfare.entity.projectile.ShellStats;
 import com.villagerwarfare.registry.ModDamageTypes;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.resources.ResourceKey;
@@ -33,11 +33,13 @@ public final class ShieldFieldHelper {
     public static final double SHIELD_RADIUS_SQR = SHIELD_RADIUS * SHIELD_RADIUS;
     public static final double DOME_CENTER_Y_OFFSET = 0.25D;
 
-    public static Vec3 getDomeCenter(AbstractModularMechEntity mech) {
+    public static Vec3 getDomeCenter(IShieldFieldProjector projector) {
+        Entity mech = projector.asShieldEntity();
         return new Vec3(mech.getX(), mech.getY() + DOME_CENTER_Y_OFFSET, mech.getZ());
     }
 
-    public static boolean isPointInsideField(AbstractModularMechEntity mech, Vec3 pos) {
+    public static boolean isPointInsideField(IShieldFieldProjector projector, Vec3 pos) {
+        Entity mech = projector.asShieldEntity();
         double dx = pos.x - mech.getX();
         double dz = pos.z - mech.getZ();
         if (dx * dx + dz * dz > SHIELD_RADIUS_SQR) {
@@ -47,8 +49,9 @@ public final class ShieldFieldHelper {
     }
 
     @Nullable
-    public static Vec3 intersectRayWithDome(Vec3 segStart, Vec3 segEnd, AbstractModularMechEntity mech) {
-        Vec3 center = getDomeCenter(mech);
+    public static Vec3 intersectRayWithDome(Vec3 segStart, Vec3 segEnd, IShieldFieldProjector projector) {
+        Entity mech = projector.asShieldEntity();
+        Vec3 center = getDomeCenter(projector);
         if (segStart.distanceToSqr(center) <= SHIELD_RADIUS_SQR && segStart.y >= mech.getY() - 0.25D) {
             return null;
         }
@@ -108,40 +111,36 @@ public final class ShieldFieldHelper {
     ) {
         Faction attackerFaction = shooter != null ? IFactionUnit.resolveFaction(shooter) : Faction.NEUTRAL;
         AABB box = new AABB(segStart, segEnd).inflate(SHIELD_RADIUS + 1.5D);
-        List<AbstractModularMechEntity> mechs = level.getEntitiesOfClass(
-                AbstractModularMechEntity.class,
-                box,
-                AbstractModularMechEntity::canInterceptWithShield
-        );
-        if (mechs.isEmpty()) {
+        List<IShieldFieldProjector> projectors = findActiveProjectors(level, box);
+        if (projectors.isEmpty()) {
             return null;
         }
 
-        AbstractModularMechEntity closestMech = null;
+        IShieldFieldProjector closestProjector = null;
         Vec3 closestHit = null;
         double closestDistSqr = Double.MAX_VALUE;
 
-        for (AbstractModularMechEntity mech : mechs) {
-            if (!isHostileOrExternal(mech.getFaction(), attackerFaction, shooter, mech)) {
+        for (IShieldFieldProjector projector : projectors) {
+            if (!isHostileOrExternal(projector.getFaction(), attackerFaction, shooter, projector)) {
                 continue;
             }
-            if (isPointInsideField(mech, originPos)) {
+            if (isPointInsideField(projector, originPos)) {
                 continue;
             }
-            Vec3 hit = intersectRayWithDome(segStart, segEnd, mech);
+            Vec3 hit = intersectRayWithDome(segStart, segEnd, projector);
             if (hit != null) {
                 double distSqr = segStart.distanceToSqr(hit);
                 if (distSqr < closestDistSqr) {
                     closestDistSqr = distSqr;
-                    closestMech = mech;
+                    closestProjector = projector;
                     closestHit = hit;
                 }
             }
         }
 
-        if (closestMech != null && closestHit != null) {
+        if (closestProjector != null && closestHit != null) {
             float drain = computeBatteryDrain(appliedBaseDamage, stats.damageProfile(), stats.damageType());
-            closestMech.absorbShieldEnergyDamage(level, drain, closestHit, shooter);
+            closestProjector.absorbShieldEnergyDamage(level, drain, closestHit, shooter);
             return closestHit;
         }
         return null;
@@ -160,41 +159,37 @@ public final class ShieldFieldHelper {
     ) {
         Faction attackerFaction = owner != null ? IFactionUnit.resolveFaction(owner) : Faction.NEUTRAL;
         AABB box = new AABB(segStart, segEnd).inflate(SHIELD_RADIUS + 1.5D);
-        List<AbstractModularMechEntity> mechs = level.getEntitiesOfClass(
-                AbstractModularMechEntity.class,
-                box,
-                AbstractModularMechEntity::canInterceptWithShield
-        );
-        if (mechs.isEmpty()) {
+        List<IShieldFieldProjector> projectors = findActiveProjectors(level, box);
+        if (projectors.isEmpty()) {
             return null;
         }
 
-        AbstractModularMechEntity closestMech = null;
+        IShieldFieldProjector closestProjector = null;
         Vec3 closestHit = null;
         double closestDistSqr = Double.MAX_VALUE;
 
-        for (AbstractModularMechEntity mech : mechs) {
-            if (!isHostileOrExternal(mech.getFaction(), attackerFaction, owner, mech)) {
+        for (IShieldFieldProjector projector : projectors) {
+            if (!isHostileOrExternal(projector.getFaction(), attackerFaction, owner, projector)) {
                 continue;
             }
-            if (isPointInsideField(mech, originPos)) {
+            if (isPointInsideField(projector, originPos)) {
                 continue;
             }
-            Vec3 hit = intersectRayWithDome(segStart, segEnd, mech);
+            Vec3 hit = intersectRayWithDome(segStart, segEnd, projector);
             if (hit != null) {
                 double distSqr = segStart.distanceToSqr(hit);
                 if (distSqr < closestDistSqr) {
                     closestDistSqr = distSqr;
-                    closestMech = mech;
+                    closestProjector = projector;
                     closestHit = hit;
                 }
             }
         }
 
-        if (closestMech != null && closestHit != null) {
+        if (closestProjector != null && closestHit != null) {
             float scaledDamage = (float) (baseDamage * ModServerConfig.GLOBAL_DAMAGE_MULTIPLIER.get());
             float drain = computeBatteryDrain(scaledDamage, stats.damageProfile(), stats.damageType());
-            closestMech.absorbShieldEnergyDamage(level, drain, closestHit, owner != null ? owner : projectile);
+            closestProjector.absorbShieldEnergyDamage(level, drain, closestHit, owner != null ? owner : projectile);
             return closestHit;
         }
         return null;
@@ -215,33 +210,30 @@ public final class ShieldFieldHelper {
         Vec3 victimCenter = victimRoot.getBoundingBox().getCenter();
 
         AABB box = new AABB(victimRoot.position(), victimRoot.position()).inflate(SHIELD_RADIUS + 1.5D);
-        List<AbstractModularMechEntity> mechs = level.getEntitiesOfClass(
-                AbstractModularMechEntity.class,
-                box,
-                AbstractModularMechEntity::canInterceptWithShield
-        );
-        for (AbstractModularMechEntity mech : mechs) {
-            boolean protectedAlly = victimRoot == mech || mech.getFaction().isAlliedTo(victimFaction);
+        List<IShieldFieldProjector> projectors = findActiveProjectors(level, box);
+        for (IShieldFieldProjector projector : projectors) {
+            Entity mechEntity = projector.asShieldEntity();
+            boolean protectedAlly = victimRoot == mechEntity || projector.getFaction().isAlliedTo(victimFaction);
             if (!protectedAlly) {
                 continue;
             }
-            if (!isPointInsideField(mech, victimCenter)) {
+            if (!isPointInsideField(projector, victimCenter)) {
                 continue;
             }
-            if (isPointInsideField(mech, explosionCenter)) {
+            if (isPointInsideField(projector, explosionCenter)) {
                 continue;
             }
-            if (owner != null && !mech.getFaction().isHostileTo(attackerFaction)) {
+            if (owner != null && !projector.getFaction().isHostileTo(attackerFaction)) {
                 continue;
             }
-            if (alreadyDrainedMechIds.add(mech.getId())) {
-                Vec3 domeCenter = getDomeCenter(mech);
+            if (alreadyDrainedMechIds.add(mechEntity.getId())) {
+                Vec3 domeCenter = getDomeCenter(projector);
                 Vec3 toBlast = explosionCenter.subtract(domeCenter);
                 Vec3 surfacePos = toBlast.lengthSqr() > 1.0E-4D
                         ? domeCenter.add(toBlast.normalize().scale(SHIELD_RADIUS))
                         : domeCenter.add(0.0D, SHIELD_RADIUS, 0.0D);
                 float drain = computeBatteryDrain(computedDamage, profile, damageType);
-                mech.absorbShieldEnergyDamage(level, drain, surfacePos, owner);
+                projector.absorbShieldEnergyDamage(level, drain, surfacePos, owner);
             }
             return true;
         }
@@ -278,32 +270,29 @@ public final class ShieldFieldHelper {
         Vec3 victimCenter = victim.getBoundingBox().getCenter();
 
         AABB box = victim.getBoundingBox().inflate(SHIELD_RADIUS + 1.5D);
-        List<AbstractModularMechEntity> mechs = serverLevel.getEntitiesOfClass(
-                AbstractModularMechEntity.class,
-                box,
-                AbstractModularMechEntity::canInterceptWithShield
-        );
-        for (AbstractModularMechEntity mech : mechs) {
-            boolean protectedUnit = victim == mech || mech.getFaction().isAlliedTo(victimFaction);
+        List<IShieldFieldProjector> projectors = findActiveProjectors(serverLevel, box);
+        for (IShieldFieldProjector projector : projectors) {
+            Entity mechEntity = projector.asShieldEntity();
+            boolean protectedUnit = victim == mechEntity || projector.getFaction().isAlliedTo(victimFaction);
             if (!protectedUnit) {
                 continue;
             }
-            if (!isPointInsideField(mech, victimCenter) || isPointInsideField(mech, originPos)) {
+            if (!isPointInsideField(projector, victimCenter) || isPointInsideField(projector, originPos)) {
                 continue;
             }
-            if (attacker != null && !isHostileOrExternal(mech.getFaction(), attackerFaction, attacker, mech)) {
+            if (attacker != null && !isHostileOrExternal(projector.getFaction(), attackerFaction, attacker, projector)) {
                 continue;
             }
 
             Vec3 impactPos = source.getDirectEntity() != null ? source.getDirectEntity().position() : originPos;
-            Vec3 domeCenter = getDomeCenter(mech);
+            Vec3 domeCenter = getDomeCenter(projector);
             Vec3 dir = impactPos.subtract(domeCenter);
             Vec3 surfacePos = dir.lengthSqr() > 1.0E-4D
                     ? domeCenter.add(dir.normalize().scale(SHIELD_RADIUS))
                     : domeCenter.add(0.0D, SHIELD_RADIUS, 0.0D);
 
             float drain = event.getAmount() * (source.is(DamageTypeTags.IS_EXPLOSION) ? 1.5F : 1.0F);
-            mech.absorbShieldEnergyDamage(serverLevel, drain, surfacePos, attacker);
+            projector.absorbShieldEnergyDamage(serverLevel, drain, surfacePos, attacker);
             event.setCanceled(true);
             if (source.getDirectEntity() instanceof Projectile proj) {
                 proj.discard();
@@ -323,16 +312,32 @@ public final class ShieldFieldHelper {
                 || source.is(ModDamageTypes.BLEEDING);
     }
 
+    private static List<IShieldFieldProjector> findActiveProjectors(ServerLevel level, AABB box) {
+        List<Entity> found = level.getEntities(
+                (Entity) null,
+                box,
+                e -> e instanceof IShieldFieldProjector p && p.canInterceptWithShield()
+        );
+        if (found.isEmpty()) {
+            return List.of();
+        }
+        List<IShieldFieldProjector> result = new ArrayList<>(found.size());
+        for (Entity e : found) {
+            result.add((IShieldFieldProjector) e);
+        }
+        return result;
+    }
+
     private static boolean isHostileOrExternal(
             Faction mechFaction,
             Faction attackerFaction,
             @Nullable Entity attacker,
-            AbstractModularMechEntity mech
+            IShieldFieldProjector projector
     ) {
         if (attacker == null) {
             return true;
         }
-        if (IFactionUnit.rootEntity(attacker) == mech) {
+        if (IFactionUnit.rootEntity(attacker) == projector.asShieldEntity()) {
             return false;
         }
         return attackerFaction == Faction.NEUTRAL || mechFaction.isHostileTo(attackerFaction);

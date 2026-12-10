@@ -1,7 +1,6 @@
 package com.villagerwarfare.combat;
 
 import com.villagerwarfare.entity.common.IFactionUnit;
-import com.villagerwarfare.entity.mech.AbstractModularMechEntity;
 import com.villagerwarfare.registry.ModEffects;
 import net.minecraft.core.Holder;
 import net.minecraft.world.effect.MobEffect;
@@ -73,7 +72,7 @@ public final class ControlTenacityHelper {
 
     public static boolean isDisplacementImmune(Entity root) {
         return UnitTagHelper.isStructure(root)
-                || (root instanceof AbstractModularMechEntity mech && mech.isDisplacementAnchored());
+                || (root instanceof IDisplacementAnchored anchored && anchored.isDisplacementAnchored());
     }
 
     /**
