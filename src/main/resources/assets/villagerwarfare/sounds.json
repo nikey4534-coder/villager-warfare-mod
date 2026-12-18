@@ -29,5 +29,55 @@
     "sounds": [
       "villagerwarfare:entity/heavy_mech/chainfist_rev_loop"
     ]
+  },
+  "entity.mech.gatling_spinup": {
+    "subtitle": "subtitles.villagerwarfare.entity.mech.gatling_spinup",
+    "sounds": [
+      {
+        "name": "villagerwarfare:entity/mech/gatling_spinup",
+        "attenuation_distance": 56,
+        "preload": true
+      }
+    ]
+  },
+  "entity.mech.gatling_spin_hold": {
+    "subtitle": "subtitles.villagerwarfare.entity.mech.gatling_spinup",
+    "sounds": [
+      {
+        "name": "villagerwarfare:entity/mech/gatling_spin_hold",
+        "attenuation_distance": 56,
+        "preload": true
+      }
+    ]
+  },
+  "entity.mech.gatling_ignition": {
+    "subtitle": "subtitles.villagerwarfare.entity.mech.gatling_fire",
+    "sounds": [
+      {
+        "name": "villagerwarfare:entity/mech/gatling_ignition",
+        "attenuation_distance": 56,
+        "preload": true
+      }
+    ]
+  },
+  "entity.mech.gatling_fire": {
+    "subtitle": "subtitles.villagerwarfare.entity.mech.gatling_fire",
+    "sounds": [
+      {
+        "name": "villagerwarfare:entity/mech/gatling_fire_loop",
+        "attenuation_distance": 56,
+        "preload": true
+      }
+    ]
+  },
+  "entity.mech.gatling_spindown": {
+    "subtitle": "subtitles.villagerwarfare.entity.mech.gatling_spindown",
+    "sounds": [
+      {
+        "name": "villagerwarfare:entity/mech/gatling_spindown",
+        "attenuation_distance": 56,
+        "preload": true
+      }
+    ]
   }
 }

@@ -11,7 +11,7 @@ import software.bernie.geckolib.model.DefaultedEntityGeoModel;
 
 /**
  * Dynamic GeckoLib 4 model for {@link BastionMechEntity}:
- * drives anchor/deploy outrigger legs and dorsal back-gantry deployment on top of the
+ * drives dorsal back-gantry deployment and heavy armored leg bracing on top of the
  * shared {@link MechModelBoneHelper} pipeline for legs, dual arms, and dual mirrored shoulders.
  */
 public class BastionMechModel extends DefaultedEntityGeoModel<BastionMechEntity> {
@@ -34,15 +34,10 @@ public class BastionMechModel extends DefaultedEntityGeoModel<BastionMechEntity>
         float deployEase = rawDeploy * rawDeploy * (3.0F - 2.0F * rawDeploy);
         float stowedFrac = 1.0F - deployEase;
 
-        // 1. Hydraulic outriggers + shared leg/pelvis/torso/head animation
-        this.applyAnchorLeg(processor, "anchor_fl", 0.92F * stowedFrac, 2.5F * stowedFrac);
-        this.applyAnchorLeg(processor, "anchor_fr", 0.92F * stowedFrac, 2.5F * stowedFrac);
-        this.applyAnchorLeg(processor, "anchor_rl", -0.92F * stowedFrac, 2.5F * stowedFrac);
-        this.applyAnchorLeg(processor, "anchor_rr", -0.92F * stowedFrac, 2.5F * stowedFrac);
-
+        // 1. Shared leg/pelvis/torso/head animation (heavy fortress legs brace on deploy)
         float stridePhase = animatable.getInterpolatedStridePhase(partialTick);
         float strideAmp = animatable.getInterpolatedStrideAmplitude(partialTick) * stowedFrac;
-        float walkSwing = Mth.sin(stridePhase) * 0.50F * strideAmp;
+        float walkSwing = Mth.sin(stridePhase) * 0.38F * strideAmp;
 
         ChainfistModelAnimator.BodyPose bodyPose = ChainfistModelAnimator.computeBodyPose(
                 animatable, suppressAnim, partialTick
@@ -54,11 +49,26 @@ public class BastionMechModel extends DefaultedEntityGeoModel<BastionMechEntity>
                 bodyPose,
                 stridePhase,
                 strideAmp,
-                0.50F,
-                0.95F,
+                0.38F,
+                1.15F,
                 0.04F,
                 -BastionMechEntity.DEPLOY_PELVIS_DROP_PX * deployEase
         );
+
+        // Explicit per-frame overwrite for inner diagonal thigh hydraulic pistons (AGENTS.md §3)
+        float pistonTiltRad = (20.0F + 2.5F * deployEase) * Mth.DEG_TO_RAD;
+        GeoBone leftThighPiston = processor.getBone("left_thigh_piston");
+        if (leftThighPiston != null) {
+            leftThighPiston.setRotX(0.0F);
+            leftThighPiston.setRotY(0.0F);
+            leftThighPiston.setRotZ(-pistonTiltRad);
+        }
+        GeoBone rightThighPiston = processor.getBone("right_thigh_piston");
+        if (rightThighPiston != null) {
+            rightThighPiston.setRotX(0.0F);
+            rightThighPiston.setRotY(0.0F);
+            rightThighPiston.setRotZ(pistonTiltRad);
+        }
 
         // 2. Body yaw delta compensation (zeroed during GUI preview & modification)
         float renderedBodyYaw = Mth.rotLerp(partialTick, animatable.yBodyRotO, animatable.yBodyRot);
@@ -121,14 +131,6 @@ public class BastionMechModel extends DefaultedEntityGeoModel<BastionMechEntity>
         );
     }
 
-    private void applyAnchorLeg(AnimationProcessor<?> processor, String boneName, float rotXRad, float liftPx) {
-        GeoBone bone = processor.getBone(boneName);
-        if (bone != null) {
-            bone.setRotX(rotXRad);
-            bone.setPosY(liftPx);
-        }
-    }
-
     private void applyBackDeployModule(
             AnimationProcessor<?> processor,
             BastionMechEntity animatable,
@@ -152,8 +154,11 @@ public class BastionMechModel extends DefaultedEntityGeoModel<BastionMechEntity>
 
         GeoBone lift = processor.getBone("back_weapon_lift");
         if (lift != null) {
-            lift.setPosY(-10.0F * stowedFrac);
-            lift.setPosZ(13.0F * stowedFrac);
+            // Stow = pure vertical drop: the dorsal turret housing sinks back inside the pack
+            // (see generate_bastion_mech_assets.add_back_deploy_weapons). No backward slide,
+            // otherwise the wide housing would drop out of the back of the backpack.
+            lift.setPosY(-15.0F * stowedFrac);
+            lift.setPosZ(0.0F);
         }
 
         GeoBone turret = processor.getBone("back_weapon_turret");

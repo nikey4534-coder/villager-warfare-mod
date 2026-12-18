@@ -114,7 +114,7 @@ public final class MechChassisSpec {
                     new SlotDef(4, MechSlotType.BACK_DEPLOY_WEAPON, 12, 106, "slot.villagerwarfare.mech_back_deploy_short", "screen.villagerwarfare.mech_slot_empty_back")
             ),
             1,
-            19.5F,
+            15.2F,
             256,
             232,
             47,

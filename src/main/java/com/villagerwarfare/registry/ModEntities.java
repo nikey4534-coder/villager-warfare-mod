@@ -86,7 +86,7 @@ public final class ModEntities {
     public static final Supplier<EntityType<BastionMechEntity>> BASTION_MECH = ENTITIES.register(
             "bastion_mech",
             () -> EntityType.Builder.of(BastionMechEntity::new, MobCategory.CREATURE)
-                    .sized(2.15F, 3.55F)
+                    .sized(2.45F, 4.55F)
                     .clientTrackingRange(16)
                     .updateInterval(2)
                     .build("bastion_mech")

@@ -46,6 +46,9 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.control.BodyRotationControl;
+import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -96,10 +99,15 @@ public abstract class AbstractModularMechEntity extends PathfinderMob
 
     protected static final double MOD_INTERACT_MAX_DIST = 7.5D;
     protected static final int SHIELD_HOLD_TICKS = 100;
+    protected static final float FORWARD_MOVE_ALIGN_TOLERANCE_DEG = 12.0F;
 
     protected static final int GATLING_ACCUM_NUM = 5;
     protected static final int GATLING_ACCUM_DENOM = 6;
-    protected static final int GATLING_SPINUP_TICKS = 9;
+    // 24 real 20 Hz server ticks (1.20s, tracked via entity.tickCount so combat goals running at 10 Hz
+    // without requiresUpdateEveryTick() do not double the duration) matches the 1.18s native 1.0x spin-up
+    // core of gatling_spinup.ogg, which retains a seamless full-RPM tail through 1.45s for crossfading.
+    protected static final int GATLING_SPINUP_TICKS = 24;
+    protected static final int GATLING_SWEEP_HOLD_TICKS = 10;
     protected static final float GATLING_HEAT_PER_ROUND = 1.35F;
     protected static final float GATLING_COOL_NORMAL_PER_TICK = 1.10F;
     protected static final float GATLING_COOL_OVERHEAT_PER_TICK = 1.25F;
@@ -155,6 +163,7 @@ public abstract class AbstractModularMechEntity extends PathfinderMob
     protected boolean destructionTriggered = false;
     protected boolean combatBodyLockActive = false;
     protected float lockedCombatBodyYaw = 0.0F;
+    protected boolean pivotingInPlace = false;
     protected int serverMeleeAnimTicks = 0;
     protected float prevStridePhase = 0.0F;
     protected float stridePhase = 0.0F;
@@ -165,6 +174,7 @@ public abstract class AbstractModularMechEntity extends PathfinderMob
 
     protected AbstractModularMechEntity(EntityType<? extends AbstractModularMechEntity> entityType, Level level) {
         super(entityType, level);
+        this.moveControl = new ForwardOnlyMechMoveControl(this);
         this.weaponInventory = new SimpleContainer(this.getChassisSpec().slotCount());
         this.weaponInventory.addListener(this::onWeaponInventoryChanged);
     }
@@ -664,6 +674,143 @@ public abstract class AbstractModularMechEntity extends PathfinderMob
     }
 
     // -------------------------------------------------------------------------
+    // Forward-Only Chassis Locomotion & Body-Yaw Lock
+    // -------------------------------------------------------------------------
+    @Override
+    protected BodyRotationControl createBodyControl() {
+        return new BodyRotationControl(this) {
+            @Override
+            public void clientTick() {
+                if (!AbstractModularMechEntity.this.level().isClientSide && !AbstractModularMechEntity.this.isInGuiPreview()) {
+                    AbstractModularMechEntity.this.yBodyRot = AbstractModularMechEntity.this.getYRot();
+                }
+                AbstractModularMechEntity.this.yHeadRot = Mth.rotateIfNecessary(
+                        AbstractModularMechEntity.this.yHeadRot,
+                        AbstractModularMechEntity.this.yBodyRot,
+                        (float) AbstractModularMechEntity.this.getMaxHeadYRot()
+                );
+            }
+        };
+    }
+
+    protected float getChassisMoveTurnSpeedDeg() {
+        return 14.0F;
+    }
+
+    protected boolean canChassisMoveForward() {
+        return !this.isUnderModification() && !this.isDisplacementAnchored();
+    }
+
+    public boolean isActivelySteeringAlongPath() {
+        return this.canChassisMoveForward()
+                && !this.getNavigation().isDone()
+                && this.getNavigation().getPath() != null
+                && !this.getNavigation().getPath().isDone();
+    }
+
+    @Override
+    public void travel(Vec3 travelVector) {
+        Vec3 forwardOnlyInput = new Vec3(0.0D, travelVector.y, Math.max(0.0D, travelVector.z));
+        if (!this.level().isClientSide) {
+            this.setYRot(this.yBodyRot);
+        }
+        super.travel(forwardOnlyInput);
+
+        if (!this.level().isClientSide && this.onGround() && this.hurtTime <= 0 && !this.hasImpulse) {
+            Vec3 vel = this.getDeltaMovement();
+            if (forwardOnlyInput.z > 1.0E-4D) {
+                Vec3 fwd = this.getHorizontalForward();
+                double forwardSpeed = Math.max(0.0D, vel.x * fwd.x + vel.z * fwd.z);
+                this.setDeltaMovement(fwd.x * forwardSpeed, vel.y, fwd.z * forwardSpeed);
+            } else if (this.pivotingInPlace) {
+                this.setDeltaMovement(0.0D, vel.y, 0.0D);
+            }
+        }
+    }
+
+    protected static class ForwardOnlyMechMoveControl extends MoveControl {
+        private final AbstractModularMechEntity mech;
+
+        protected ForwardOnlyMechMoveControl(AbstractModularMechEntity mech) {
+            super(mech);
+            this.mech = mech;
+        }
+
+        @Override
+        public void strafe(float forward, float strafe) {
+            // Mechs can only move straight forward along their chassis facing; strafing/backpedaling is forbidden.
+        }
+
+        @Override
+        public void tick() {
+            this.mob.setXxa(0.0F);
+            this.mech.pivotingInPlace = false;
+            if (!this.mech.canChassisMoveForward()) {
+                this.operation = Operation.WAIT;
+                this.mob.setZza(0.0F);
+                this.mob.setSpeed(0.0F);
+                return;
+            }
+
+            if (this.operation == Operation.MOVE_TO) {
+                this.operation = Operation.WAIT;
+                double dx = this.wantedX - this.mob.getX();
+                double dz = this.wantedZ - this.mob.getZ();
+                double dy = this.wantedY - this.mob.getY();
+                double horizDistSqr = dx * dx + dz * dz;
+                if (horizDistSqr < 2.5E-7D) {
+                    this.mob.setZza(0.0F);
+                    this.mob.setSpeed(0.0F);
+                    return;
+                }
+
+                float desiredYaw = (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90.0F;
+                float turnSpeed = this.mech.getChassisMoveTurnSpeedDeg();
+                float nextYaw = turnSpeed > 0.0F
+                        ? Mth.approachDegrees(this.mech.yBodyRot, desiredYaw, turnSpeed)
+                        : this.mech.yBodyRot;
+                this.mech.yBodyRot = nextYaw;
+                this.mech.setYRot(nextYaw);
+                if (this.mech.getTarget() == null) {
+                    this.mech.yHeadRot = Mth.approachDegrees(
+                            this.mech.yHeadRot,
+                            nextYaw,
+                            Math.max(turnSpeed, 16.0F)
+                    );
+                }
+                this.mech.recordCombatBodyYaw(nextYaw);
+
+                float absErr = Math.abs(Mth.wrapDegrees(desiredYaw - nextYaw));
+                if (absErr > FORWARD_MOVE_ALIGN_TOLERANCE_DEG) {
+                    this.mech.pivotingInPlace = true;
+                    this.mob.setSpeed(0.0F);
+                    this.mob.setZza(0.0F);
+                    return;
+                }
+
+                float alignScale = Mth.lerp(absErr / FORWARD_MOVE_ALIGN_TOLERANCE_DEG, 1.0F, 0.72F);
+                this.mob.setSpeed((float) (this.speedModifier
+                        * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED)
+                        * alignScale));
+                if (dy > (double) this.mob.maxUpStep()
+                        && horizDistSqr < (double) Math.max(1.0F, this.mob.getBbWidth())) {
+                    this.mob.getJumpControl().jump();
+                    this.operation = Operation.JUMPING;
+                }
+            } else if (this.operation == Operation.JUMPING) {
+                this.mob.setSpeed((float) (this.speedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED)));
+                if (this.mob.onGround()) {
+                    this.operation = Operation.WAIT;
+                }
+            } else {
+                this.operation = Operation.WAIT;
+                this.mob.setZza(0.0F);
+                this.mob.setSpeed(0.0F);
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Shared Body-Yaw Lock, Geometry, Stride, Arm Combat & Death Lifecycle
     // -------------------------------------------------------------------------
     protected void recordCombatBodyYaw(float bodyYaw) {
@@ -772,18 +919,46 @@ public abstract class AbstractModularMechEntity extends PathfinderMob
     protected void relaxIdleArmsIfNotFinishingChainfist() {
         MechArmRuntime rightArm = this.getRightArmRuntime();
         MechArmRuntime leftArm = this.getLeftArmRuntime();
-        if (!rightArm.getChainChannel().isEquipped()
-                || !rightArm.getChainChannel().isFinishingSwing(this.entityData)) {
-            rightArm.resetChainfistState(this.entityData);
-            rightArm.setActiveFiring(this.entityData, false, false);
-        }
-        if (!leftArm.getChainChannel().isEquipped()
-                || !leftArm.getChainChannel().isFinishingSwing(this.entityData)) {
-            leftArm.resetChainfistState(this.entityData);
-            leftArm.setActiveFiring(this.entityData, false, false);
-        }
+        this.relaxIdleArm(rightArm, this.getRightArmWeapon());
+        this.relaxIdleArm(leftArm, this.getLeftArmWeapon());
         this.relaxArmGimbal(rightArm);
         this.relaxArmGimbal(leftArm);
+    }
+
+    protected void relaxRangedArmsWithoutPrimary() {
+        this.relaxRangedArmWithoutPrimary(this.getRightArmRuntime(), this.getRightArmWeapon());
+        this.relaxRangedArmWithoutPrimary(this.getLeftArmRuntime(), this.getLeftArmWeapon());
+    }
+
+    private void relaxRangedArmWithoutPrimary(MechArmRuntime arm, MechWeaponKind weapon) {
+        if (weapon.isMeleeArmWeapon()) {
+            return;
+        }
+        if (weapon == MechWeaponKind.ARM_GATLING && arm.isGatlingSweepingHot(this.tickCount)) {
+            arm.setActiveFiring(this.entityData, true, false);
+            return;
+        }
+        arm.resetCombatState(this.entityData);
+    }
+
+    private void relaxIdleArm(MechArmRuntime arm, MechWeaponKind weapon) {
+        if (weapon == MechWeaponKind.ARM_GATLING) {
+            if (arm.isGatlingSweepingHot(this.tickCount)) {
+                return;
+            }
+            // Wait one tick for the 10 Hz targetSelector/goalSelector update when a target dies on
+            // an off-parity tick mid-spin-up so immediate retargeting does not discard spool progress.
+            if (arm.spinUpStartTick >= 0 && this.tickCount > 1 && ((this.tickCount + this.getId()) & 1) != 0) {
+                return;
+            }
+            arm.resetCombatState(this.entityData);
+            return;
+        }
+        if (!arm.getChainChannel().isEquipped()
+                || !arm.getChainChannel().isFinishingSwing(this.entityData)) {
+            arm.resetChainfistState(this.entityData);
+            arm.setActiveFiring(this.entityData, false, false);
+        }
     }
 
     protected void tickArmThermal(ServerLevel serverLevel, MechArmRuntime arm, MechWeaponKind weapon) {
@@ -844,6 +1019,13 @@ public abstract class AbstractModularMechEntity extends PathfinderMob
         Vec3 muzzle = this.getArmMuzzlePosForTarget(arm, MechWeaponKind.ARM_GATLING, target, serverLevel);
         RaycastHelper.fireHitscan(serverLevel, this, muzzle, barrelDir, ShellStats.HEAVY_MECH_GATLING_ROUND, 1, true);
         this.entityData.set(arm.fireSeqAcc, this.entityData.get(arm.fireSeqAcc) + 1);
+
+        if (target != null && !target.isAlive() && this.getTarget() == target) {
+            LivingEntity nextTarget = this.findImmediateSweepTarget(serverLevel, target);
+            if (nextTarget != null) {
+                this.setTarget(nextTarget);
+            }
+        }
 
         arm.heat = Math.min(100.0F, arm.heat + GATLING_HEAT_PER_ROUND);
         if (arm.heat >= 100.0F && !arm.overheated) {
@@ -1068,7 +1250,11 @@ public abstract class AbstractModularMechEntity extends PathfinderMob
         }
 
         if (target == null || !target.isAlive()) {
-            arm.resetCombatState(this.entityData);
+            if (kind == MechWeaponKind.ARM_GATLING && arm.isGatlingSweepingHot(this.tickCount)) {
+                arm.setActiveFiring(this.entityData, true, false);
+            } else {
+                arm.resetCombatState(this.entityData);
+            }
             this.relaxArmGimbal(arm);
             return;
         }
@@ -1091,61 +1277,61 @@ public abstract class AbstractModularMechEntity extends PathfinderMob
         this.entityData.set(arm.relYawAcc, nextRelYaw);
         this.entityData.set(arm.pitchAcc, nextPitch);
 
+        boolean targetInArc = Math.abs(Mth.wrapDegrees(desiredRelYaw - clampedRelYaw)) <= 12.0F;
         boolean gimbalAligned = Math.abs(Mth.wrapDegrees(desiredRelYaw - nextRelYaw)) <= 8.5F
                 && Math.abs(desiredPitch - nextPitch) <= 8.5F;
 
         switch (kind) {
-            case ARM_GATLING -> this.tickArmGatling(serverLevel, arm, gimbalAligned, target);
+            case ARM_GATLING -> this.tickArmGatling(serverLevel, arm, gimbalAligned, targetInArc, target);
             case ARM_SHOTGUN -> this.tickArmShotgun(serverLevel, arm, gimbalAligned, target);
             case ARM_BURST_RIFLE -> this.tickArmBurstRifle(serverLevel, arm, gimbalAligned, target);
             default -> arm.resetCombatState(this.entityData);
         }
     }
 
-    private void tickArmGatling(ServerLevel serverLevel, MechArmRuntime arm, boolean gimbalAligned, LivingEntity target) {
+    private void tickArmGatling(
+            ServerLevel serverLevel,
+            MechArmRuntime arm,
+            boolean gimbalAligned,
+            boolean targetInArc,
+            LivingEntity target
+    ) {
         if (arm.overheated) {
-            arm.spinUpTicks = 0;
-            arm.gatlingAccum = 0;
+            arm.resetGatlingState();
             arm.setActiveFiring(this.entityData, false, false);
             return;
         }
 
         this.entityData.set(arm.activeAcc, true);
-        if (arm.spinUpTicks < GATLING_SPINUP_TICKS || !gimbalAligned) {
-            if (arm.spinUpTicks < GATLING_SPINUP_TICKS) {
-                arm.spinUpTicks++;
-            }
+        if (arm.spinUpStartTick < 0 || this.tickCount < arm.spinUpStartTick) {
+            arm.spinUpStartTick = this.tickCount;
+        }
+        int elapsedSpinTicks = Math.min(GATLING_SPINUP_TICKS, this.tickCount - arm.spinUpStartTick);
+        arm.spinUpTicks = elapsedSpinTicks;
+        boolean spunUp = elapsedSpinTicks >= GATLING_SPINUP_TICKS;
+        boolean sweepingHot = arm.isGatlingSweepingHot(this.tickCount);
+        boolean canSweepFire = spunUp && (gimbalAligned || (sweepingHot && targetInArc));
+        if (!canSweepFire) {
             this.entityData.set(arm.firingAcc, false);
-            if (arm.spinSoundCooldown <= 0) {
-                arm.spinSoundCooldown = 4;
-                serverLevel.playSound(null, this.getX(), this.getY() + 1.6D, this.getZ(),
-                        SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.HOSTILE, 0.32F, 1.70F);
-            }
-            if (arm.spinUpTicks >= GATLING_SPINUP_TICKS) {
+            if (spunUp) {
                 arm.gatlingAccum = GATLING_ACCUM_DENOM;
             }
             return;
         }
 
+        if (!this.entityData.get(arm.firingAcc)) {
+            arm.gatlingAccum = GATLING_ACCUM_DENOM;
+        }
+        arm.gatlingSweepHoldUntilTick = this.tickCount + GATLING_SWEEP_HOLD_TICKS;
+        arm.gatlingSweepHoldTicks = GATLING_SWEEP_HOLD_TICKS;
         this.entityData.set(arm.firingAcc, true);
         arm.gatlingAccum += GATLING_ACCUM_NUM;
         if (arm.gatlingAccum >= GATLING_ACCUM_DENOM) {
             arm.gatlingAccum -= GATLING_ACCUM_DENOM;
             this.fireArmGatlingRound(serverLevel, arm, target);
 
-            if (arm.soundCooldown <= 0) {
-                arm.soundCooldown = 2;
-                Vec3 muzzle = this.getArmMuzzlePos(arm, MechWeaponKind.ARM_GATLING);
-                serverLevel.playSound(null, muzzle.x, muzzle.y, muzzle.z,
-                        SoundEvents.FIREWORK_ROCKET_BLAST, SoundSource.HOSTILE,
-                        1.15F, 1.28F + this.random.nextFloat() * 0.14F);
-                serverLevel.playSound(null, muzzle.x, muzzle.y, muzzle.z,
-                        SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 0.30F, 1.90F);
-            }
-
             if (arm.overheated) {
-                arm.spinUpTicks = 0;
-                arm.gatlingAccum = 0;
+                arm.resetGatlingState();
                 arm.setActiveFiring(this.entityData, false, false);
             }
         }
@@ -1616,11 +1802,154 @@ public abstract class AbstractModularMechEntity extends PathfinderMob
         }
     }
 
+    public boolean isAnyGatlingSweepingHot() {
+        return (this.getRightArmWeapon() == MechWeaponKind.ARM_GATLING
+                && this.getRightArmRuntime().isGatlingSweepingHot(this.tickCount))
+                || (this.getLeftArmWeapon() == MechWeaponKind.ARM_GATLING
+                && this.getLeftArmRuntime().isGatlingSweepingHot(this.tickCount));
+    }
+
+    @Nullable
+    public LivingEntity findImmediateSweepTarget(ServerLevel serverLevel, @Nullable LivingEntity excludedTarget) {
+        double range = Math.max(MechWeaponKind.ARM_GATLING.effectiveRange(), 44.0D);
+        double rangeSqr = range * range;
+        Vec3 bodyFwd = this.getHorizontalForward();
+        Faction myFaction = this.getFaction();
+        AABB box = this.getBoundingBox().inflate(range, 20.0D, range);
+
+        List<LivingEntity> candidates = serverLevel.getEntitiesOfClass(LivingEntity.class, box, candidate -> {
+            if (candidate == this
+                    || candidate == excludedTarget
+                    || !candidate.isAlive()
+                    || candidate.isSpectator()
+                    || (candidate instanceof Player p && p.isCreative())) {
+                return false;
+            }
+            if (!myFaction.isHostileTo(IFactionUnit.resolveFaction(candidate))) {
+                return false;
+            }
+            if (this.distanceToSqr(candidate) > rangeSqr) {
+                return false;
+            }
+            return this.getSensing().hasLineOfSight(candidate);
+        });
+
+        LivingEntity best = null;
+        double bestScore = -Double.MAX_VALUE;
+        for (LivingEntity candidate : candidates) {
+            double dist = Math.sqrt(this.distanceToSqr(candidate));
+            double score = 50.0D - dist * 1.1D;
+            Vec3 horiz = new Vec3(candidate.getX() - this.getX(), 0.0D, candidate.getZ() - this.getZ());
+            if (horiz.lengthSqr() > 1.0E-4D && bodyFwd.dot(horiz.normalize()) >= 0.35D) {
+                score += 24.0D;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
     public boolean isGatlingActive() {
         return (this.getRightArmWeapon() == MechWeaponKind.ARM_GATLING
                 && this.getRightArmRuntime().isActiveClient(this.entityData))
                 || (this.getLeftArmWeapon() == MechWeaponKind.ARM_GATLING
                 && this.getLeftArmRuntime().isActiveClient(this.entityData));
+    }
+
+    public boolean isGatlingSoundSuppressed() {
+        return this.isInGuiPreview() || this.isUnderModification() || !this.hasAnyGatlingEquipped();
+    }
+
+    public boolean hasAnyGatlingEquipped() {
+        return this.getRightArmWeapon() == MechWeaponKind.ARM_GATLING
+                || this.getLeftArmWeapon() == MechWeaponKind.ARM_GATLING;
+    }
+
+    public static float getGatlingSpinupDurationSec() {
+        return GATLING_SPINUP_TICKS / 20.0F;
+    }
+
+    public boolean isAnyGatlingFiringClient() {
+        if (this.isGatlingSoundSuppressed()) {
+            return false;
+        }
+        return (this.getRightArmWeapon() == MechWeaponKind.ARM_GATLING
+                && this.getRightArmRuntime().isFiringClient(this.entityData))
+                || (this.getLeftArmWeapon() == MechWeaponKind.ARM_GATLING
+                && this.getLeftArmRuntime().isFiringClient(this.entityData));
+    }
+
+    public boolean isAnyGatlingSpinningUpClient() {
+        if (this.isGatlingSoundSuppressed()) {
+            return false;
+        }
+        boolean rightSpinning = this.getRightArmWeapon() == MechWeaponKind.ARM_GATLING
+                && this.getRightArmRuntime().isActiveClient(this.entityData)
+                && !this.getRightArmRuntime().isFiringClient(this.entityData);
+        boolean leftSpinning = this.getLeftArmWeapon() == MechWeaponKind.ARM_GATLING
+                && this.getLeftArmRuntime().isActiveClient(this.entityData)
+                && !this.getLeftArmRuntime().isFiringClient(this.entityData);
+        return rightSpinning || leftSpinning;
+    }
+
+    public int getFiringGatlingCountClient() {
+        if (this.isGatlingSoundSuppressed()) {
+            return 0;
+        }
+        int count = 0;
+        if (this.getRightArmWeapon() == MechWeaponKind.ARM_GATLING
+                && this.getRightArmRuntime().isFiringClient(this.entityData)) {
+            count++;
+        }
+        if (this.getLeftArmWeapon() == MechWeaponKind.ARM_GATLING
+                && this.getLeftArmRuntime().isFiringClient(this.entityData)) {
+            count++;
+        }
+        return count;
+    }
+
+    public float getMaxGatlingHeatRatioClient() {
+        float maxHeat = 0.0F;
+        if (this.getRightArmWeapon() == MechWeaponKind.ARM_GATLING) {
+            maxHeat = Math.max(maxHeat, this.entityData.get(this.getRightArmRuntime().heatAcc));
+        }
+        if (this.getLeftArmWeapon() == MechWeaponKind.ARM_GATLING) {
+            maxHeat = Math.max(maxHeat, this.entityData.get(this.getLeftArmRuntime().heatAcc));
+        }
+        return Mth.clamp(maxHeat / 100.0F, 0.0F, 1.0F);
+    }
+
+    public Vec3 getGatlingSoundAnchorClient() {
+        boolean rightEquipped = this.getRightArmWeapon() == MechWeaponKind.ARM_GATLING;
+        boolean leftEquipped = this.getLeftArmWeapon() == MechWeaponKind.ARM_GATLING;
+        boolean rightEngaged = rightEquipped && this.getRightArmRuntime().isActiveClient(this.entityData);
+        boolean leftEngaged = leftEquipped && this.getLeftArmRuntime().isActiveClient(this.entityData);
+
+        if (rightEngaged && leftEngaged) {
+            return this.getArmGimbalPos(this.getRightArmRuntime())
+                    .add(this.getArmGimbalPos(this.getLeftArmRuntime()))
+                    .scale(0.5D);
+        }
+        if (rightEngaged) {
+            return this.getArmGimbalPos(this.getRightArmRuntime());
+        }
+        if (leftEngaged) {
+            return this.getArmGimbalPos(this.getLeftArmRuntime());
+        }
+        if (rightEquipped && leftEquipped) {
+            return this.getArmGimbalPos(this.getRightArmRuntime())
+                    .add(this.getArmGimbalPos(this.getLeftArmRuntime()))
+                    .scale(0.5D);
+        }
+        if (rightEquipped) {
+            return this.getArmGimbalPos(this.getRightArmRuntime());
+        }
+        if (leftEquipped) {
+            return this.getArmGimbalPos(this.getLeftArmRuntime());
+        }
+        return this.position().add(0.0D, this.getBbHeight() * 0.55D, 0.0D);
     }
 
     public boolean isRightArmActive() {

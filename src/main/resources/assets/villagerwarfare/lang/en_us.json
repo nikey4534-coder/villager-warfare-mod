@@ -238,5 +238,8 @@
   "subtitles.villagerwarfare.entity.heavy_mech.chainfist_bite": "Heavy Chainfist: Armor Bite",
   "subtitles.villagerwarfare.entity.heavy_mech.chainfist_saw": "Heavy Chainfist: Grinding Saw",
   "subtitles.villagerwarfare.entity.heavy_mech.chainfist_winddown": "Heavy Chainfist: Engine Wind-Down",
-  "subtitles.villagerwarfare.entity.heavy_mech.chainfist_rev": "Heavy Chainfist: High-RPM Rev"
+  "subtitles.villagerwarfare.entity.heavy_mech.chainfist_rev": "Heavy Chainfist: High-RPM Rev",
+  "subtitles.villagerwarfare.entity.mech.gatling_spinup": "Gatling: Spooling up",
+  "subtitles.villagerwarfare.entity.mech.gatling_fire": "Gatling: Rapid fire",
+  "subtitles.villagerwarfare.entity.mech.gatling_spindown": "Gatling: Spinning down"
 }

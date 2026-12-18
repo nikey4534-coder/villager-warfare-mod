@@ -19,6 +19,9 @@ ASSETS = Path(__file__).resolve().parents[2] / "src" / "main" / "resources" / "a
 TEX_ITEM = ASSETS / "textures" / "item"
 MOD_ITEM = ASSETS / "models" / "item"
 
+PELVIS_LIFT_PX: float = 6.0      # pelvis & hip pivot at Y=31.0 (compact knee + stocky armored thigh)
+UPPER_BODY_LIFT_PX: float = 4.0  # torso pivot at Y=34.5 (tight emerald chest directly above pelvis belt)
+
 OLIVE_MAIN: Color = (72, 86, 56, 255)
 OLIVE_DARK: Color = (46, 58, 38, 255)
 OLIVE_LIGHT: Color = (94, 110, 74, 255)
@@ -98,257 +101,340 @@ def sym_faces(face_painters, is_left: bool):
 
 
 def add_arm_module_bones(model: GeoModelBuilder, side: str, is_left: bool) -> None:
-    """Builds arm chassis + 6 interchangeable arm weapons matching exact Bastion arm gimbal (±17.5, 30.0, -6.0)."""
+    """Builds heavy armored arm chassis + 6 modular arm weapons matching Bastion gimbal (±23.5, 43.5, -7.5)."""
     arm_bone = f"{side}_arm"
-    cx = 17.5 if is_left else -17.5
-    dx_off = 3.5 if is_left else -3.5  # relative to heavy_mech ±14.0
-    dy_arm = 5.5  # gimbal Y=30.0 vs heavy_mech 24.5
-    dy_fist = 6.0  # fist Y=29.0 vs heavy_mech 23.0
+    cx = 23.5 if is_left else -23.5
+    dy_arm = 15.0 + UPPER_BODY_LIFT_PX   # gimbal Y=43.5 vs heavy_mech 24.5
+    dz_arm = -1.5                        # gimbal Z=-7.5 vs heavy_mech -6.0
+    dy_fist = 15.5 + UPPER_BODY_LIFT_PX  # fist Y=42.5 vs heavy_mech 23.0
+    dz_fist = -1.0                       # fist Z=-1.0 vs heavy_mech 0.0
     sign = 1.0 if is_left else -1.0
 
-    model.add_bone(arm_bone, [cx, 41.0, 0.0], parent="torso")
-    model.add_bone(f"{side}_fist", [cx, 29.0, 0.0], parent=arm_bone)
-    model.add_bone(f"{side}_weapon_gimbal", [cx, 30.0, -6.0], parent=arm_bone)
+    model.add_bone(arm_bone, [cx, 54.0 + UPPER_BODY_LIFT_PX, -1.0], parent="torso")
+    model.add_bone(f"{side}_fist", [cx, 38.5 + UPPER_BODY_LIFT_PX, -1.0], parent=arm_bone)
+    model.add_bone(f"{side}_weapon_gimbal", [cx, 39.5 + UPPER_BODY_LIFT_PX, -7.5], parent=arm_bone)
 
-    model.add_bone(f"{side}_gatling", [cx, 30.0, -6.0], parent=f"{side}_weapon_gimbal")
-    model.add_bone(f"{side}_gatling_barrels", [cx, 30.0, -14.0], parent=f"{side}_gatling")
-    model.add_bone(f"{side}_shotgun", [cx, 30.0, -6.0], parent=f"{side}_weapon_gimbal")
-    model.add_bone(f"{side}_burst_rifle", [cx, 30.0, -6.0], parent=f"{side}_weapon_gimbal")
+    model.add_bone(f"{side}_gatling", [cx, 39.5 + UPPER_BODY_LIFT_PX, -7.5], parent=f"{side}_weapon_gimbal")
+    model.add_bone(f"{side}_gatling_barrels", [cx, 39.5 + UPPER_BODY_LIFT_PX, -15.5], parent=f"{side}_gatling")
+    model.add_bone(f"{side}_shotgun", [cx, 39.5 + UPPER_BODY_LIFT_PX, -7.5], parent=f"{side}_weapon_gimbal")
+    model.add_bone(f"{side}_burst_rifle", [cx, 39.5 + UPPER_BODY_LIFT_PX, -7.5], parent=f"{side}_weapon_gimbal")
 
-    model.add_bone(f"{side}_chainfist", [cx, 29.0, 0.0], parent=arm_bone)
-    bar_x = cx + sign * 4.1
-    model.add_bone(f"{side}_chainfist_blade", [bar_x, 17.7 + dy_fist, -10.0], parent=f"{side}_chainfist")
-    model.add_bone(f"{side}_chain_teeth_top", [bar_x, 20.8 + dy_fist, -14.0], parent=f"{side}_chainfist_blade")
-    model.add_bone(f"{side}_chain_teeth_bot", [bar_x, 14.4 + dy_fist, -14.0], parent=f"{side}_chainfist_blade")
-    model.add_bone(f"{side}_chainfist_sprocket_front", [bar_x, 17.7 + dy_fist, -26.5], parent=f"{side}_chainfist_blade")
-    model.add_bone(f"{side}_chainfist_sprocket_rear", [bar_x, 17.7 + dy_fist, -3.5], parent=f"{side}_chainfist_blade")
-    model.add_bone(f"{side}_seismic_hammer", [cx, 29.0, 0.0], parent=arm_bone)
-    model.add_bone(f"{side}_pile_bunker", [cx, 29.0, 0.0], parent=arm_bone)
-    model.add_bone(f"{side}_pile_bunker_spike", [cx, 23.5, -7.5], parent=f"{side}_pile_bunker")
+    model.add_bone(f"{side}_chainfist", [cx, 38.5 + UPPER_BODY_LIFT_PX, -1.0], parent=arm_bone)
+    bar_x = cx + sign * 4.8
+    model.add_bone(f"{side}_chainfist_blade", [bar_x, 17.7 + dy_fist, -10.0 + dz_fist], parent=f"{side}_chainfist")
+    model.add_bone(f"{side}_chain_teeth_top", [bar_x, 20.8 + dy_fist, -14.0 + dz_fist], parent=f"{side}_chainfist_blade")
+    model.add_bone(f"{side}_chain_teeth_bot", [bar_x, 14.4 + dy_fist, -14.0 + dz_fist], parent=f"{side}_chainfist_blade")
+    model.add_bone(f"{side}_chainfist_sprocket_front", [bar_x, 17.7 + dy_fist, -26.5 + dz_fist], parent=f"{side}_chainfist_blade")
+    model.add_bone(f"{side}_chainfist_sprocket_rear", [bar_x, 17.7 + dy_fist, -3.5 + dz_fist], parent=f"{side}_chainfist_blade")
+    model.add_bone(f"{side}_seismic_hammer", [cx, 38.5 + UPPER_BODY_LIFT_PX, -1.0], parent=arm_bone)
+    model.add_bone(f"{side}_pile_bunker", [cx, 38.5 + UPPER_BODY_LIFT_PX, -1.0], parent=arm_bone)
+    model.add_bone(f"{side}_pile_bunker_spike", [cx, 17.5 + dy_fist - 1.0, -7.5 + dz_fist], parent=f"{side}_pile_bunker")
 
-    # Heavy fortress armored pauldron & upper arm
-    model.add_cube(arm_bone, origin=[cx - 4.2, 36.2, -5.4], size=[8.4, 8.6, 10.8], painter=matte(ARMOR_SLATE))
-    model.add_cube(arm_bone, origin=[cx - 4.6, 42.2, -4.8], size=[9.2, 3.0, 9.6], painter=matte(OLIVE_MAIN))
-    model.add_cube(arm_bone, origin=[cx - 3.2, 30.2, -3.8], size=[6.4, 7.0, 7.6], painter=camo())
-
-    # Bare fist
-    fist_bone = f"{side}_fist"
-    model.add_cube(fist_bone, origin=[cx - 3.3, 15.2 + dy_fist, -4.2], size=[6.6, 10.0, 8.4], painter=matte(ARMOR_SLATE))
+    # Heavy fortress shoulder axle, tiered pauldron, thick upper arm & elbow housing
     model.add_cube(
-        fist_bone,
-        origin=[cx + sign * 3.0 - (1.4 if not is_left else 0.0), 16.0 + dy_fist, -3.8],
-        size=[1.4, 7.0, 7.6],
+        arm_bone,
+        origin=[cx - (4.0 if is_left else 1.6), 50.8 + UPPER_BODY_LIFT_PX, -5.0],
+        size=[5.6, 6.4, 8.0],
+        painter=matte(GUNMETAL_DARK),
+    )
+    model.add_cube(
+        arm_bone,
+        origin=[cx - (3.2 if is_left else 6.4), 47.6 + UPPER_BODY_LIFT_PX, -6.8],
+        size=[9.6, 10.4, 12.4],
+        painter=matte(ARMOR_SLATE),
+    )
+    model.add_cube(
+        arm_bone,
+        origin=[cx - (3.0 if is_left else 7.2), 55.6 + UPPER_BODY_LIFT_PX, -6.2],
+        size=[10.2, 3.4, 11.2],
+        painter=matte(OLIVE_MAIN),
+    )
+    model.add_cube(
+        arm_bone,
+        origin=[cx + sign * 6.2 - (1.4 if not is_left else 0.0), 48.6 + UPPER_BODY_LIFT_PX, -5.4],
+        size=[1.4, 7.2, 9.6],
         painter=matte(OLIVE_DARK),
         face_painters=sym_faces({"west": hazard()}, is_left),
     )
-    model.add_cube(fist_bone, origin=[cx - 3.0, 12.4 + dy_fist, -4.4], size=[6.0, 3.2, 6.8], painter=matte(CHASSIS_DARK))
+    model.add_cube(arm_bone, origin=[cx - 3.8, 39.0 + UPPER_BODY_LIFT_PX, -4.8], size=[7.6, 10.2, 8.8], painter=camo())
+    model.add_cube(arm_bone, origin=[cx - 4.2, 36.4 + UPPER_BODY_LIFT_PX, -5.2], size=[8.4, 4.4, 9.4], painter=matte(GUNMETAL_DARK))
 
-    # 1. Rotary Gatling
+    # Bare heavy siege gauntlet
+    fist_bone = f"{side}_fist"
+    model.add_cube(fist_bone, origin=[cx - 4.0, 22.8 + UPPER_BODY_LIFT_PX, -5.6], size=[8.0, 14.6, 9.6], painter=matte(ARMOR_SLATE))
+    model.add_cube(
+        fist_bone,
+        origin=[cx + sign * 3.8 - (1.6 if not is_left else 0.0), 23.8 + UPPER_BODY_LIFT_PX, -5.0],
+        size=[1.6, 11.4, 8.4],
+        painter=matte(OLIVE_DARK),
+        face_painters=sym_faces({"west": hazard()}, is_left),
+    )
+    model.add_cube(fist_bone, origin=[cx - 3.6, 19.8 + UPPER_BODY_LIFT_PX, -5.8], size=[7.2, 4.0, 8.0], painter=matte(CHASSIS_DARK))
+
+    # 1. Rotary Gatling (muzzle z = -29.5 -> 22.0 px = 1.375 blocks from gimbal z = -7.5)
     g_bone = f"{side}_gatling"
-    model.add_cube(g_bone, origin=[cx - 3.6, 20.6 + dy_arm, -13.8], size=[7.2, 7.8, 11.4], painter=matte(GUNMETAL_DARK))
-    model.add_cube(g_bone, origin=[cx - 2.8, 21.4 + dy_arm, -14.2], size=[5.6, 6.2, 10.6], painter=vented_metal())
-    model.add_cube(g_bone, origin=[cx - sign * 3.8 - (2.0 if is_left else 0.0), 22.8 + dy_arm, -11.2], size=[2.0, 3.4, 5.2], painter=paint_brass_belt)
+    model.add_cube(g_bone, origin=[cx - 3.8, 20.4 + dy_arm, -13.8 + dz_arm], size=[7.6, 8.2, 11.6], painter=matte(GUNMETAL_DARK))
+    model.add_cube(g_bone, origin=[cx - 3.0, 21.2 + dy_arm, -14.2 + dz_arm], size=[6.0, 6.6, 10.8], painter=vented_metal())
     model.add_cube(
         g_bone,
-        origin=[cx + sign * 3.6 - (1.6 if not is_left else 0.0), 25.0 + dy_arm, -13.5],
+        origin=[cx - sign * 4.0 - (2.0 if is_left else 0.0), 22.8 + dy_arm, -11.2 + dz_arm],
+        size=[2.0, 3.4, 5.2],
+        painter=paint_brass_belt,
+    )
+    model.add_cube(
+        g_bone,
+        origin=[cx + sign * 3.8 - (1.6 if not is_left else 0.0), 25.0 + dy_arm, -13.5 + dz_arm],
         size=[1.6, 2.2, 5.4],
         painter=matte(OLIVE_DARK),
         face_painters={"north": optic_lens(GLOW_CYAN_GREEN)},
     )
     gb_bone = f"{side}_gatling_barrels"
-    model.add_cube(gb_bone, origin=[cx - 0.7, 23.8 + dy_arm, -26.8], size=[1.4, 1.4, 13.2], painter=matte(GUNMETAL_DARK))
+    model.add_cube(gb_bone, origin=[cx - 0.7, 23.8 + dy_arm, -26.8 + dz_arm], size=[1.4, 1.4, 13.2], painter=matte(GUNMETAL_DARK))
     for idx in range(6):
         ang = math.radians(idx * 60.0)
-        bx = cx + 1.85 * math.cos(ang)
-        by = 24.5 + dy_arm + 1.85 * math.sin(ang)
+        bx = cx + 1.9 * math.cos(ang)
+        by = 24.5 + dy_arm + 1.9 * math.sin(ang)
         model.add_cube(
             gb_bone,
-            origin=[bx - 0.54, by - 0.54, -28.0],
-            size=[1.08, 1.08, 14.2],
+            origin=[bx - 0.56, by - 0.56, -28.0 + dz_arm],
+            size=[1.12, 1.12, 14.2],
             painter=matte(GUNMETAL_LIGHT if idx % 2 == 0 else GUNMETAL),
             face_painters={"north": matte(BORE_BLACK, noise=2)},
         )
-    model.add_cube(gb_bone, origin=[cx - 2.6, 21.9 + dy_arm, -25.2], size=[5.2, 5.2, 1.4], painter=matte(OLIVE_DARK))
+    model.add_cube(gb_bone, origin=[cx - 2.7, 21.8 + dy_arm, -25.2 + dz_arm], size=[5.4, 5.4, 1.4], painter=matte(OLIVE_DARK))
 
-    # 2. Heavy Shotgun
+    # 2. Heavy Shotgun (muzzle z = -24.5 -> 17.0 px = 1.0625 blocks from gimbal z = -7.5)
     s_bone = f"{side}_shotgun"
-    model.add_cube(s_bone, origin=[cx - 3.3, 21.0 + dy_arm, -14.2], size=[6.6, 7.0, 11.2], painter=matte(ARMOR_SLATE))
-    model.add_cube(s_bone, origin=[cx - 3.6, 25.4 + dy_arm, -15.0], size=[7.2, 2.6, 10.0], painter=matte(OLIVE_MAIN), face_painters={"east": hazard(), "west": hazard()})
-    model.add_cube(s_bone, origin=[cx - 2.2, 17.6 + dy_arm, -12.6], size=[4.4, 3.8, 5.2], painter=matte(GUNMETAL_DARK))
+    model.add_cube(s_bone, origin=[cx - 3.6, 20.8 + dy_arm, -14.2 + dz_arm], size=[7.2, 7.4, 11.4], painter=matte(ARMOR_SLATE))
+    model.add_cube(
+        s_bone,
+        origin=[cx - 3.9, 25.4 + dy_arm, -15.0 + dz_arm],
+        size=[7.8, 2.8, 10.2],
+        painter=matte(OLIVE_MAIN),
+        face_painters={"east": hazard(), "west": hazard()},
+    )
+    model.add_cube(s_bone, origin=[cx - 2.4, 17.4 + dy_arm, -12.6 + dz_arm], size=[4.8, 4.0, 5.4], painter=matte(GUNMETAL_DARK))
     for off in (-1.35, 1.35):
-        model.add_cube(s_bone, origin=[cx + off - 1.1, 22.6 + dy_arm, -23.0], size=[2.2, 2.4, 9.2], painter=matte(GUNMETAL_LIGHT), face_painters={"north": matte(BORE_BLACK, noise=2)})
-    model.add_cube(s_bone, origin=[cx - 3.0, 22.2 + dy_arm, -21.2], size=[6.0, 3.2, 4.0], painter=vented_metal())
+        model.add_cube(
+            s_bone,
+            origin=[cx + off - 1.15, 22.5 + dy_arm, -23.0 + dz_arm],
+            size=[2.3, 2.5, 9.2],
+            painter=matte(GUNMETAL_LIGHT),
+            face_painters={"north": matte(BORE_BLACK, noise=2)},
+        )
+    model.add_cube(s_bone, origin=[cx - 3.2, 22.1 + dy_arm, -21.2 + dz_arm], size=[6.4, 3.4, 4.2], painter=vented_metal())
 
-    # 3. Precision Burst Rifle
+    # 3. Precision Burst Rifle (muzzle z = -28.5 -> 21.0 px = 1.3125 blocks from gimbal z = -7.5)
     r_bone = f"{side}_burst_rifle"
-    model.add_cube(r_bone, origin=[cx - 2.4, 21.8 + dy_arm, -16.8], size=[4.8, 5.4, 13.8], painter=matte(OLIVE_MAIN))
-    model.add_cube(r_bone, origin=[cx - 2.6, 25.0 + dy_arm, -17.4], size=[5.2, 2.2, 12.2], painter=matte(GUNMETAL_DARK))
-    model.add_cube(r_bone, origin=[cx - 1.15, 23.3 + dy_arm, -27.0], size=[2.3, 2.3, 10.6], painter=matte(GUNMETAL_LIGHT), face_painters={"north": matte(BORE_BLACK, noise=1)})
-    model.add_cube(r_bone, origin=[cx - 1.65, 22.8 + dy_arm, -22.2], size=[3.3, 3.3, 5.6], painter=vented_metal())
+    model.add_cube(r_bone, origin=[cx - 2.6, 21.6 + dy_arm, -16.8 + dz_arm], size=[5.2, 5.8, 13.8], painter=matte(OLIVE_MAIN))
+    model.add_cube(r_bone, origin=[cx - 2.8, 25.0 + dy_arm, -17.4 + dz_arm], size=[5.6, 2.4, 12.2], painter=matte(GUNMETAL_DARK))
+    model.add_cube(
+        r_bone,
+        origin=[cx - 1.2, 23.2 + dy_arm, -27.0 + dz_arm],
+        size=[2.4, 2.4, 10.6],
+        painter=matte(GUNMETAL_LIGHT),
+        face_painters={"north": matte(BORE_BLACK, noise=1)},
+    )
+    model.add_cube(r_bone, origin=[cx - 1.75, 22.7 + dy_arm, -22.2 + dz_arm], size=[3.5, 3.5, 5.8], painter=vented_metal())
 
     # 4. Heavy Chainfist (exact bone structure expected by ChainfistModelAnimator)
     cf_bone = f"{side}_chainfist"
-    model.add_cube(cf_bone, origin=[cx - 3.4, 14.5 + dy_fist, -4.6], size=[6.8, 10.4, 9.2], painter=matte(ARMOR_SLATE))
+    model.add_cube(cf_bone, origin=[cx - 3.8, 14.5 + dy_fist, -4.6 + dz_fist], size=[7.6, 11.4, 9.6], painter=matte(ARMOR_SLATE))
     model.add_cube(
         cf_bone,
-        origin=[bar_x - 1.9, 15.2 + dy_fist, -9.5],
-        size=[3.8, 10.8, 16.3],
+        origin=[bar_x - 2.0, 15.2 + dy_fist, -9.5 + dz_fist],
+        size=[4.0, 11.2, 16.3],
         painter=matte(OLIVE_MAIN),
         face_painters=sym_faces({"west": hazard(), "up": hazard()}, is_left),
     )
-    model.add_cube(cf_bone, origin=[bar_x - 2.1, 20.0 + dy_fist, -7.8], size=[4.2, 4.0, 11.4], painter=vented_metal())
+    model.add_cube(cf_bone, origin=[bar_x - 2.2, 20.0 + dy_fist, -7.8 + dz_fist], size=[4.4, 4.2, 11.4], painter=vented_metal())
     cfb_bone = f"{side}_chainfist_blade"
-    model.add_cube(cfb_bone, origin=[bar_x - 1.1, 15.4 + dy_fist, -28.0], size=[2.2, 4.6, 26.5], painter=matte(GUNMETAL_LIGHT))
-    model.add_cube(cfb_bone, origin=[bar_x - 1.25, 16.9 + dy_fist, -26.8], size=[2.5, 1.6, 23.6], painter=matte(GUNMETAL_DARK))
-    model.add_cube(cfb_bone, origin=[bar_x - 0.55, 19.8 + dy_fist, -26.5], size=[1.1, 0.8, 24.0], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
-    model.add_cube(cfb_bone, origin=[bar_x - 0.55, 14.7 + dy_fist, -26.5], size=[1.1, 0.8, 24.0], painter=matte(GLOW_WARHEAD, noise=0, border=0, emissive=True))
+    model.add_cube(cfb_bone, origin=[bar_x - 1.15, 15.4 + dy_fist, -28.0 + dz_fist], size=[2.3, 4.6, 26.5], painter=matte(GUNMETAL_LIGHT))
+    model.add_cube(cfb_bone, origin=[bar_x - 1.3, 16.9 + dy_fist, -26.8 + dz_fist], size=[2.6, 1.6, 23.6], painter=matte(GUNMETAL_DARK))
+    model.add_cube(cfb_bone, origin=[bar_x - 0.55, 19.8 + dy_fist, -26.5 + dz_fist], size=[1.1, 0.8, 24.0], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
+    model.add_cube(cfb_bone, origin=[bar_x - 0.55, 14.7 + dy_fist, -26.5 + dz_fist], size=[1.1, 0.8, 24.0], painter=matte(GLOW_WARHEAD, noise=0, border=0, emissive=True))
     for i in range(6):
-        model.add_cube(f"{side}_chain_teeth_top", origin=[bar_x - 0.8, 20.0 + dy_fist, -23.0 + i * 3.6], size=[1.6, 1.5, 1.6], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
-        model.add_cube(f"{side}_chain_teeth_bot", origin=[bar_x - 0.8, 13.9 + dy_fist, -26.6 + i * 3.6], size=[1.6, 1.5, 1.6], painter=matte(GLOW_WARHEAD, noise=0, border=0, emissive=True))
-    for sp_name, sp_z in ((f"{side}_chainfist_sprocket_front", -26.5), (f"{side}_chainfist_sprocket_rear", -3.5)):
-        model.add_cube(sp_name, origin=[bar_x - 1.35, 17.0 + dy_fist, sp_z - 1.9], size=[2.7, 1.4, 3.8], painter=matte(GUNMETAL))
-        model.add_cube(sp_name, origin=[bar_x - 1.35, 15.8 + dy_fist, sp_z - 0.7], size=[2.7, 3.8, 1.4], painter=matte(GUNMETAL_LIGHT))
+        model.add_cube(
+            f"{side}_chain_teeth_top",
+            origin=[bar_x - 0.8, 20.0 + dy_fist, -23.0 + i * 3.6 + dz_fist],
+            size=[1.6, 1.5, 1.6],
+            painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True),
+        )
+        model.add_cube(
+            f"{side}_chain_teeth_bot",
+            origin=[bar_x - 0.8, 13.9 + dy_fist, -26.6 + i * 3.6 + dz_fist],
+            size=[1.6, 1.5, 1.6],
+            painter=matte(GLOW_WARHEAD, noise=0, border=0, emissive=True),
+        )
+    for sp_name, sp_z in (
+        (f"{side}_chainfist_sprocket_front", -26.5 + dz_fist),
+        (f"{side}_chainfist_sprocket_rear", -3.5 + dz_fist),
+    ):
+        model.add_cube(sp_name, origin=[bar_x - 1.4, 17.0 + dy_fist, sp_z - 1.9], size=[2.8, 1.4, 3.8], painter=matte(GUNMETAL))
+        model.add_cube(sp_name, origin=[bar_x - 1.4, 15.8 + dy_fist, sp_z - 0.7], size=[2.8, 3.8, 1.4], painter=matte(GUNMETAL_LIGHT))
 
     # 5. Seismic Hammer
     sh_bone = f"{side}_seismic_hammer"
-    model.add_cube(sh_bone, origin=[cx - 3.0, 15.0 + dy_fist, -4.0], size=[6.0, 9.8, 8.0], painter=matte(ARMOR_SLATE))
-    model.add_cube(sh_bone, origin=[cx - 1.6, 5.2 + dy_fist, -2.0], size=[3.2, 12.2, 4.0], painter=matte(GUNMETAL_DARK))
-    model.add_cube(sh_bone, origin=[cx - 4.0, 1.2 + dy_fist, -9.8], size=[8.0, 7.6, 16.4], painter=matte(OLIVE_MAIN), face_painters={"east": hazard(), "west": hazard(), "north": hazard()})
-    model.add_cube(sh_bone, origin=[cx - 4.2, 4.2 + dy_fist, -5.2], size=[8.4, 1.4, 7.8], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
+    model.add_cube(sh_bone, origin=[cx - 3.6, 15.0 + dy_fist, -4.4 + dz_fist], size=[7.2, 11.2, 8.8], painter=matte(ARMOR_SLATE))
+    model.add_cube(sh_bone, origin=[cx - 1.8, 5.2 + dy_fist, -2.2 + dz_fist], size=[3.6, 12.6, 4.4], painter=matte(GUNMETAL_DARK))
+    model.add_cube(
+        sh_bone,
+        origin=[cx - 4.4, 0.8 + dy_fist, -10.2 + dz_fist],
+        size=[8.8, 8.2, 17.2],
+        painter=matte(OLIVE_MAIN),
+        face_painters={"east": hazard(), "west": hazard(), "north": hazard()},
+    )
+    model.add_cube(sh_bone, origin=[cx - 4.6, 4.2 + dy_fist, -5.4 + dz_fist], size=[9.2, 1.5, 8.2], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
 
     # 6. Pile Bunker
     pb_bone = f"{side}_pile_bunker"
-    model.add_cube(pb_bone, origin=[cx - 3.4, 15.2 + dy_fist, -4.6], size=[6.8, 9.6, 9.2], painter=matte(ARMOR_SLATE))
-    model.add_cube(pb_bone, origin=[cx - 3.0, 15.0 + dy_fist, -9.6], size=[6.0, 6.4, 15.2], painter=matte(GUNMETAL_DARK))
-    model.add_cube(pb_bone, origin=[cx - 3.4, 19.6 + dy_fist, -8.2], size=[6.8, 2.2, 11.4], painter=matte(OLIVE_MAIN))
+    model.add_cube(pb_bone, origin=[cx - 3.8, 15.2 + dy_fist, -4.8 + dz_fist], size=[7.6, 11.0, 9.6], painter=matte(ARMOR_SLATE))
+    model.add_cube(pb_bone, origin=[cx - 3.2, 15.0 + dy_fist, -9.8 + dz_fist], size=[6.4, 6.8, 15.4], painter=matte(GUNMETAL_DARK))
+    model.add_cube(pb_bone, origin=[cx - 3.6, 19.6 + dy_fist, -8.4 + dz_fist], size=[7.2, 2.4, 11.6], painter=matte(OLIVE_MAIN))
     pbs_bone = f"{side}_pile_bunker_spike"
-    model.add_cube(pbs_bone, origin=[cx - 1.45, 16.4 + dy_fist, -22.5], size=[2.9, 2.9, 14.5], painter=matte(GUNMETAL_LIGHT))
-    model.add_cube(pbs_bone, origin=[cx - 0.85, 17.0 + dy_fist, -25.5], size=[1.7, 1.7, 3.6], painter=matte(GLOW_CYAN_BLUE, noise=0, border=0, emissive=True))
+    model.add_cube(pbs_bone, origin=[cx - 1.55, 16.4 + dy_fist, -22.5 + dz_fist], size=[3.1, 3.1, 14.5], painter=matte(GUNMETAL_LIGHT))
+    model.add_cube(pbs_bone, origin=[cx - 0.9, 17.0 + dy_fist, -25.5 + dz_fist], size=[1.8, 1.8, 3.8], painter=matte(GLOW_CYAN_BLUE, noise=0, border=0, emissive=True))
 
 
 def add_shoulder_hardpoint(model: GeoModelBuilder, prefix: str, sx: float) -> None:
-    """Adds a complete mirrored shoulder weapon hardpoint (bare cap + 4 shoulder weapons)."""
+    """Adds a complete mirrored shoulder weapon hardpoint (mount at Y=64.0)."""
+    dy = 14.0 + UPPER_BODY_LIFT_PX  # 46.0 -> 64.0
+
     # Bare cap
-    model.add_bone(f"{prefix}_bare_cap", [sx, 46.0, -0.5], parent="torso")
-    model.add_cube(f"{prefix}_bare_cap", origin=[sx - 2.6, 46.5, -3.5], size=[5.2, 1.6, 6.8], painter=matte(GUNMETAL_DARK), face_painters={"up": hazard(), "north": hazard()})
-    model.add_cube(f"{prefix}_bare_cap", origin=[sx - 1.8, 48.0, -2.0], size=[3.6, 0.9, 4.0], painter=matte(ARMOR_SLATE))
+    model.add_bone(f"{prefix}_bare_cap", [sx, 46.0 + dy, -0.5], parent="torso")
+    model.add_cube(f"{prefix}_bare_cap", origin=[sx - 3.0, 46.5 + dy, -3.8], size=[6.0, 1.8, 7.4], painter=matte(GUNMETAL_DARK), face_painters={"up": hazard(), "north": hazard()})
+    model.add_cube(f"{prefix}_bare_cap", origin=[sx - 2.1, 48.2 + dy, -2.2], size=[4.2, 1.0, 4.4], painter=matte(ARMOR_SLATE))
 
-    # 1. Missile Pod (pivot ±14.0, 49.5, +0.5)
-    model.add_bone(f"{prefix}_missile_mount", [sx, 46.0, -0.5], parent="torso")
-    model.add_bone(f"{prefix}_missile_pod", [sx, 49.5, 0.5], parent=f"{prefix}_missile_mount")
-    model.add_bone(f"{prefix}_missile_lid_top", [sx, 55.2, -6.9], parent=f"{prefix}_missile_pod")
-    model.add_bone(f"{prefix}_missile_lid_bottom", [sx, 48.4, -6.9], parent=f"{prefix}_missile_pod")
+    # 1. Missile Pod (pivot ±18.0, 63.5, +0.5)
+    model.add_bone(f"{prefix}_missile_mount", [sx, 46.0 + dy, -0.5], parent="torso")
+    model.add_bone(f"{prefix}_missile_pod", [sx, 49.5 + dy, 0.5], parent=f"{prefix}_missile_mount")
+    model.add_bone(f"{prefix}_missile_lid_top", [sx, 55.2 + dy, -6.9], parent=f"{prefix}_missile_pod")
+    model.add_bone(f"{prefix}_missile_lid_bottom", [sx, 48.4 + dy, -6.9], parent=f"{prefix}_missile_pod")
 
-    model.add_cube(f"{prefix}_missile_mount", origin=[sx - 3.0, 46.0, -3.5], size=[6.0, 2.4, 6.0], painter=matte(GUNMETAL_DARK))
-    model.add_cube(f"{prefix}_missile_pod", origin=[sx - 4.8, 48.2, -6.8], size=[9.6, 7.0, 12.2], painter=matte(OLIVE_MAIN))
+    model.add_cube(f"{prefix}_missile_mount", origin=[sx - 3.3, 46.0 + dy, -3.8], size=[6.6, 2.4, 6.6], painter=matte(GUNMETAL_DARK))
+    model.add_cube(f"{prefix}_missile_pod", origin=[sx - 4.8, 48.2 + dy, -6.8], size=[9.6, 7.0, 12.2], painter=matte(OLIVE_MAIN))
     for row in range(2):
-        ty = 49.8 + row * 2.6
+        ty = 49.8 + dy + row * 2.6
         for col in range(3):
             tx = sx - 3.8 + col * 2.7
             model.add_cube(f"{prefix}_missile_pod", origin=[tx, ty, -7.1], size=[2.0, 2.0, 0.5], painter=matte(BORE_BLACK, noise=2))
             model.add_cube(f"{prefix}_missile_pod", origin=[tx + 0.5, ty + 0.5, -7.35], size=[1.0, 1.0, 0.4], painter=matte(GLOW_WARHEAD, noise=0, border=0, emissive=True))
-    model.add_cube(f"{prefix}_missile_lid_top", origin=[sx - 4.6, 51.8, -7.9], size=[9.2, 3.4, 1.0], painter=matte(OLIVE_DARK))
-    model.add_cube(f"{prefix}_missile_lid_bottom", origin=[sx - 4.6, 48.4, -7.9], size=[9.2, 3.4, 1.0], painter=matte(GUNMETAL_DARK), face_painters={"north": hazard()})
+    model.add_cube(f"{prefix}_missile_lid_top", origin=[sx - 4.6, 51.8 + dy, -7.9], size=[9.2, 3.4, 1.0], painter=matte(OLIVE_DARK))
+    model.add_cube(f"{prefix}_missile_lid_bottom", origin=[sx - 4.6, 48.4 + dy, -7.9], size=[9.2, 3.4, 1.0], painter=matte(GUNMETAL_DARK), face_painters={"north": hazard()})
 
-    # 2. Shoulder Howitzer (pivot ±14.0, 50.0, -0.5, muzzle z=-19.0 -> 1.15625 blocks)
-    model.add_bone(f"{prefix}_howitzer_mount", [sx, 46.0, -0.5], parent="torso")
-    model.add_bone(f"{prefix}_howitzer_turret", [sx, 50.0, -0.5], parent=f"{prefix}_howitzer_mount")
-    model.add_bone(f"{prefix}_howitzer_cradle", [sx, 50.0, -0.5], parent=f"{prefix}_howitzer_turret")
-    model.add_bone(f"{prefix}_howitzer_barrel", [sx, 50.0, -0.5], parent=f"{prefix}_howitzer_cradle")
+    # 2. Shoulder Howitzer (pivot ±18.0, 64.0, -0.5, muzzle z=-19.0 -> 1.15625 blocks)
+    model.add_bone(f"{prefix}_howitzer_mount", [sx, 46.0 + dy, -0.5], parent="torso")
+    model.add_bone(f"{prefix}_howitzer_turret", [sx, 50.0 + dy, -0.5], parent=f"{prefix}_howitzer_mount")
+    model.add_bone(f"{prefix}_howitzer_cradle", [sx, 50.0 + dy, -0.5], parent=f"{prefix}_howitzer_turret")
+    model.add_bone(f"{prefix}_howitzer_barrel", [sx, 50.0 + dy, -0.5], parent=f"{prefix}_howitzer_cradle")
 
-    model.add_cube(f"{prefix}_howitzer_mount", origin=[sx - 3.1, 46.0, -3.6], size=[6.2, 2.2, 6.2], painter=matte(GUNMETAL_DARK))
-    model.add_cube(f"{prefix}_howitzer_turret", origin=[sx - 3.3, 48.0, -3.0], size=[6.6, 2.4, 5.8], painter=matte(ARMOR_SLATE))
-    model.add_cube(f"{prefix}_howitzer_cradle", origin=[sx - 2.5, 48.2, -6.2], size=[5.0, 4.4, 10.6], painter=matte(OLIVE_MAIN), face_painters={"east": hazard(), "west": hazard()})
-    model.add_cube(f"{prefix}_howitzer_barrel", origin=[sx - 1.9, 48.7, -16.5], size=[3.8, 3.4, 11.0], painter=matte(GUNMETAL))
-    model.add_cube(f"{prefix}_howitzer_barrel", origin=[sx - 2.4, 48.3, -19.0], size=[4.8, 4.2, 2.8], painter=matte(GUNMETAL_DARK), face_painters={"north": matte(BORE_BLACK, noise=1)})
-    model.add_cube(f"{prefix}_howitzer_barrel", origin=[sx - 1.3, 52.2, -13.0], size=[2.6, 0.7, 5.0], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
+    model.add_cube(f"{prefix}_howitzer_mount", origin=[sx - 3.3, 46.0 + dy, -3.8], size=[6.6, 2.2, 6.6], painter=matte(GUNMETAL_DARK))
+    model.add_cube(f"{prefix}_howitzer_turret", origin=[sx - 3.4, 48.0 + dy, -3.1], size=[6.8, 2.4, 6.0], painter=matte(ARMOR_SLATE))
+    model.add_cube(f"{prefix}_howitzer_cradle", origin=[sx - 2.6, 48.2 + dy, -6.2], size=[5.2, 4.4, 10.6], painter=matte(OLIVE_MAIN), face_painters={"east": hazard(), "west": hazard()})
+    model.add_cube(f"{prefix}_howitzer_barrel", origin=[sx - 1.9, 48.7 + dy, -16.5], size=[3.8, 3.4, 11.0], painter=matte(GUNMETAL))
+    model.add_cube(f"{prefix}_howitzer_barrel", origin=[sx - 2.4, 48.3 + dy, -19.0], size=[4.8, 4.2, 2.8], painter=matte(GUNMETAL_DARK), face_painters={"north": matte(BORE_BLACK, noise=1)})
+    model.add_cube(f"{prefix}_howitzer_barrel", origin=[sx - 1.3, 52.2 + dy, -13.0], size=[2.6, 0.7, 5.0], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
 
-    # 3. Anti-Materiel Cannon (pivot ±14.0, 50.2, -0.5, muzzle z=-26.0 -> 1.59375 blocks)
-    model.add_bone(f"{prefix}_am_mount", [sx, 46.0, -0.5], parent="torso")
-    model.add_bone(f"{prefix}_am_turret", [sx, 50.2, -0.5], parent=f"{prefix}_am_mount")
-    model.add_bone(f"{prefix}_am_gun", [sx, 50.2, -0.5], parent=f"{prefix}_am_turret")
-    model.add_bone(f"{prefix}_am_barrel", [sx, 50.2, -0.5], parent=f"{prefix}_am_gun")
+    # 3. Anti-Materiel Cannon (pivot ±18.0, 64.2, -0.5, muzzle z=-26.0 -> 1.59375 blocks)
+    model.add_bone(f"{prefix}_am_mount", [sx, 46.0 + dy, -0.5], parent="torso")
+    model.add_bone(f"{prefix}_am_turret", [sx, 50.2 + dy, -0.5], parent=f"{prefix}_am_mount")
+    model.add_bone(f"{prefix}_am_gun", [sx, 50.2 + dy, -0.5], parent=f"{prefix}_am_turret")
+    model.add_bone(f"{prefix}_am_barrel", [sx, 50.2 + dy, -0.5], parent=f"{prefix}_am_gun")
 
-    model.add_cube(f"{prefix}_am_mount", origin=[sx - 2.9, 46.0, -3.4], size=[5.8, 2.2, 5.8], painter=matte(GUNMETAL_DARK))
-    model.add_cube(f"{prefix}_am_turret", origin=[sx - 3.1, 48.0, -3.3], size=[6.2, 2.2, 6.0], painter=matte(ARMOR_SLATE))
-    model.add_cube(f"{prefix}_am_gun", origin=[sx - 2.0, 48.6, -8.8], size=[4.0, 3.6, 13.4], painter=matte(GUNMETAL_DARK))
-    model.add_cube(f"{prefix}_am_barrel", origin=[sx - 1.1, 49.4, -25.5], size=[2.2, 2.0, 17.5], painter=matte(GUNMETAL_LIGHT))
-    model.add_cube(f"{prefix}_am_barrel", origin=[sx - 0.5, 51.4, -24.0], size=[1.0, 0.55, 14.5], painter=matte(GLOW_CYAN_BLUE, noise=0, border=0, emissive=True))
-    model.add_cube(f"{prefix}_am_barrel", origin=[sx - 1.7, 48.9, -26.2], size=[3.4, 3.0, 2.2], painter=matte(GUNMETAL_DARK), face_painters={"north": matte(BORE_BLACK, noise=1)})
+    model.add_cube(f"{prefix}_am_mount", origin=[sx - 3.1, 46.0 + dy, -3.6], size=[6.2, 2.2, 6.2], painter=matte(GUNMETAL_DARK))
+    model.add_cube(f"{prefix}_am_turret", origin=[sx - 3.2, 48.0 + dy, -3.4], size=[6.4, 2.2, 6.2], painter=matte(ARMOR_SLATE))
+    model.add_cube(f"{prefix}_am_gun", origin=[sx - 2.1, 48.6 + dy, -8.8], size=[4.2, 3.6, 13.4], painter=matte(GUNMETAL_DARK))
+    model.add_cube(f"{prefix}_am_barrel", origin=[sx - 1.1, 49.4 + dy, -25.5], size=[2.2, 2.0, 17.5], painter=matte(GUNMETAL_LIGHT))
+    model.add_cube(f"{prefix}_am_barrel", origin=[sx - 0.5, 51.4 + dy, -24.0], size=[1.0, 0.55, 14.5], painter=matte(GLOW_CYAN_BLUE, noise=0, border=0, emissive=True))
+    model.add_cube(f"{prefix}_am_barrel", origin=[sx - 1.7, 48.9 + dy, -26.2], size=[3.4, 3.0, 2.2], painter=matte(GUNMETAL_DARK), face_painters={"north": matte(BORE_BLACK, noise=1)})
 
     # 4. Shield Generator
-    model.add_bone(f"{prefix}_shield_gen_mount", [sx, 46.0, -0.5], parent="torso")
-    model.add_bone(f"{prefix}_shield_gen_core", [sx, 50.8, -0.5], parent=f"{prefix}_shield_gen_mount")
-    model.add_cube(f"{prefix}_shield_gen_mount", origin=[sx - 3.5, 46.0, -4.0], size=[7.0, 2.2, 7.0], painter=matte(GUNMETAL_DARK), face_painters={"east": hazard(), "west": hazard(), "north": hazard()})
-    model.add_cube(f"{prefix}_shield_gen_mount", origin=[sx - 2.9, 48.0, -3.4], size=[5.8, 2.4, 5.8], painter=matte(OLIVE_MAIN))
-    model.add_cube(f"{prefix}_shield_gen_core", origin=[sx - 1.6, 50.0, -2.1], size=[3.2, 3.8, 3.2], painter=matte(GLOW_CORE, noise=0, border=0, emissive=True))
-    model.add_cube(f"{prefix}_shield_gen_core", origin=[sx - 3.0, 51.0, -1.2], size=[6.0, 1.4, 1.4], painter=matte(GUNMETAL_LIGHT))
-    model.add_cube(f"{prefix}_shield_gen_core", origin=[sx - 0.7, 51.0, -3.5], size=[1.4, 1.4, 6.0], painter=matte(GUNMETAL_LIGHT))
-    model.add_cube(f"{prefix}_shield_gen_core", origin=[sx - 1.3, 53.6, -1.8], size=[2.6, 1.2, 2.6], painter=matte(GLOW_CYAN_BLUE, noise=0, border=0, emissive=True))
+    model.add_bone(f"{prefix}_shield_gen_mount", [sx, 46.0 + dy, -0.5], parent="torso")
+    model.add_bone(f"{prefix}_shield_gen_core", [sx, 50.8 + dy, -0.5], parent=f"{prefix}_shield_gen_mount")
+    model.add_cube(f"{prefix}_shield_gen_mount", origin=[sx - 3.6, 46.0 + dy, -4.1], size=[7.2, 2.2, 7.2], painter=matte(GUNMETAL_DARK), face_painters={"east": hazard(), "west": hazard(), "north": hazard()})
+    model.add_cube(f"{prefix}_shield_gen_mount", origin=[sx - 3.0, 48.0 + dy, -3.5], size=[6.0, 2.4, 6.0], painter=matte(OLIVE_MAIN))
+    model.add_cube(f"{prefix}_shield_gen_core", origin=[sx - 1.6, 50.0 + dy, -2.1], size=[3.2, 3.8, 3.2], painter=matte(GLOW_CORE, noise=0, border=0, emissive=True))
+    model.add_cube(f"{prefix}_shield_gen_core", origin=[sx - 3.0, 51.0 + dy, -1.2], size=[6.0, 1.4, 1.4], painter=matte(GUNMETAL_LIGHT))
+    model.add_cube(f"{prefix}_shield_gen_core", origin=[sx - 0.7, 51.0 + dy, -3.5], size=[1.4, 1.4, 6.0], painter=matte(GUNMETAL_LIGHT))
+    model.add_cube(f"{prefix}_shield_gen_core", origin=[sx - 1.3, 53.6 + dy, -1.8], size=[2.6, 1.2, 2.6], painter=matte(GLOW_CYAN_BLUE, noise=0, border=0, emissive=True))
 
 
 def add_back_deploy_weapons(model: GeoModelBuilder) -> None:
-    """Adds dorsal lifting gantry + 4 deployable heavy weapons (pivoting at [0, 56.0, -1.0])."""
-    model.add_bone("back_weapon_lift", [0.0, 56.0, -1.0], parent="torso")
-    model.add_bone("back_bare_cap", [0.0, 49.0, 3.0], parent="torso")
-    model.add_cube("back_bare_cap", origin=[-5.5, 48.0, -1.0], size=[11.0, 2.4, 9.0], painter=matte(ARMOR_SLATE), face_painters={"up": hazard()})
-    model.add_cube("back_bare_cap", origin=[-3.5, 50.4, 0.5], size=[7.0, 1.4, 6.0], painter=matte(GUNMETAL_DARK))
+    """Adds dorsal lifting gantry + 4 deployable heavy weapons (pivoting at [0, 79.0, 11.0])."""
+    dy = 19.0 + UPPER_BODY_LIFT_PX  # 56.0 -> 79.0 (pivot height)
+    dz = 12.0                       # -1.0 -> +11.0 (pivot depth, behind the head crown at z = +1.2)
 
-    model.add_bone("back_weapon_turret", [0.0, 56.0, -1.0], parent="back_weapon_lift")
-    model.add_bone("back_weapon_pitch", [0.0, 56.0, -1.0], parent="back_weapon_turret")
+    model.add_bone("back_weapon_lift", [0.0, 56.0 + dy, -1.0 + dz], parent="torso")
+    model.add_bone("back_bare_cap", [0.0, 61.0 + UPPER_BODY_LIFT_PX, 6.0], parent="torso")
+    model.add_cube("back_bare_cap", origin=[-6.5, 59.8 + UPPER_BODY_LIFT_PX, 1.5], size=[13.0, 2.6, 9.6], painter=matte(ARMOR_SLATE), face_painters={"up": hazard()})
+    model.add_cube("back_bare_cap", origin=[-4.2, 62.4 + UPPER_BODY_LIFT_PX, 3.0], size=[8.4, 1.5, 6.4], painter=matte(GUNMETAL_DARK))
 
-    # Shared armored gantry ring
-    model.add_cube("back_weapon_turret", origin=[-5.2, 50.6, -6.2], size=[10.4, 3.6, 11.4], painter=matte(GUNMETAL_DARK), face_painters={"north": hazard(), "east": hazard(), "west": hazard()})
-    model.add_cube("back_weapon_turret", origin=[-4.2, 53.8, -5.0], size=[8.4, 2.6, 9.2], painter=matte(ARMOR_SLATE))
+    # Telescoping dorsal turret housing riding the lift bone: a wide bustle sunk into the
+    # backpack roof (60.5) narrowing into the yaw collar at 74.2. Deployed it reads as an
+    # armored turret basket behind the head; stowed it slides back down inside the pack.
+    model.add_cube("back_weapon_lift", origin=[-8.0, 56.5 + UPPER_BODY_LIFT_PX, 6.0], size=[16.0, 8.0, 12.0], painter=matte(OLIVE_DARK), face_painters={"south": vented_metal(), "up": matte(GUNMETAL_DARK)})
+    model.add_cube("back_weapon_lift", origin=[-8.0, 56.5 + UPPER_BODY_LIFT_PX, 5.2], size=[16.0, 2.2, 0.9], painter=matte(ARMOR_SLATE))
+    model.add_cube("back_weapon_lift", origin=[-6.6, 64.5 + UPPER_BODY_LIFT_PX, 6.4], size=[13.2, 5.7, 10.2], painter=matte(GUNMETAL_DARK), face_painters={"north": hazard()})
 
-    # 1. Super-Heavy Railgun (muzzle z = -35.0 -> 2.125 blocks)
-    model.add_bone("back_railgun", [0.0, 56.0, -1.0], parent="back_weapon_pitch")
-    model.add_bone("back_railgun_barrel", [0.0, 56.0, -12.0], parent="back_railgun")
-    model.add_cube("back_railgun", origin=[-4.0, 53.8, -11.5], size=[8.0, 6.4, 20.5], painter=matte(ARMOR_SLATE))
-    model.add_cube("back_railgun", origin=[-4.6, 55.2, -9.0], size=[9.2, 3.8, 16.0], painter=matte(OLIVE_DARK))
-    model.add_cube("back_railgun", origin=[3.8, 55.8, -10.5], size=[1.6, 2.6, 8.0], painter=matte(GUNMETAL_DARK), face_painters={"north": optic_lens(GLOW_CYAN_BLUE)})
+    model.add_bone("back_weapon_turret", [0.0, 56.0 + dy, -1.0 + dz], parent="back_weapon_lift")
+    model.add_bone("back_weapon_pitch", [0.0, 56.0 + dy, -1.0 + dz], parent="back_weapon_turret")
+
+    # Shared armored yaw ring, now sitting on the pedestal head (top of the pack, not the head)
+    model.add_cube(
+        "back_weapon_turret",
+        origin=[-5.2, 70.2 + UPPER_BODY_LIFT_PX, 7.4],
+        size=[10.4, 3.4, 9.8],
+        painter=matte(GUNMETAL_DARK),
+        face_painters={"north": hazard(), "east": hazard(), "west": hazard()},
+    )
+    model.add_cube("back_weapon_turret", origin=[-4.2, 73.6 + UPPER_BODY_LIFT_PX, 8.2], size=[8.4, 1.6, 8.4], painter=matte(ARMOR_SLATE))
+
+    # 1. Super-Heavy Railgun (muzzle z = -32.5 -> 34.0 px = 2.125 blocks from z = +1.5)
+    model.add_bone("back_railgun", [0.0, 56.0 + dy, -1.0 + dz], parent="back_weapon_pitch")
+    model.add_bone("back_railgun_barrel", [0.0, 56.0 + dy, -12.0 + dz], parent="back_railgun")
+    model.add_cube("back_railgun", origin=[-4.2, 53.8 + dy, -11.5 + dz], size=[8.4, 6.6, 20.5], painter=matte(ARMOR_SLATE))
+    model.add_cube("back_railgun", origin=[-4.8, 55.2 + dy, -9.0 + dz], size=[9.6, 3.8, 16.0], painter=matte(OLIVE_DARK))
+    model.add_cube("back_railgun", origin=[4.0, 55.8 + dy, -10.5 + dz], size=[1.6, 2.6, 8.0], painter=matte(GUNMETAL_DARK), face_painters={"north": optic_lens(GLOW_CYAN_BLUE)})
     for cz in (-8.0, -3.5, 1.0):
-        model.add_cube("back_railgun", origin=[-4.3, 56.2, cz], size=[8.6, 1.6, 2.2], painter=matte(GLOW_CYAN_BLUE, noise=0, border=0, emissive=True))
-    # Dual split magnetic accelerator rails
-    model.add_cube("back_railgun_barrel", origin=[-2.6, 56.8, -34.0], size=[5.2, 1.8, 22.8], painter=matte(GUNMETAL_LIGHT))
-    model.add_cube("back_railgun_barrel", origin=[-2.6, 54.0, -34.0], size=[5.2, 1.8, 22.8], painter=matte(GUNMETAL))
-    model.add_cube("back_railgun_barrel", origin=[-1.2, 55.6, -34.5], size=[2.4, 1.4, 23.2], painter=matte(GLOW_CORE, noise=0, border=0, emissive=True))
-    model.add_cube("back_railgun_barrel", origin=[-3.0, 53.6, -35.2], size=[6.0, 5.4, 2.2], painter=matte(GUNMETAL_DARK), face_painters={"north": matte(BORE_BLACK, noise=1)})
+        model.add_cube("back_railgun", origin=[-4.5, 56.2 + dy, cz + dz], size=[9.0, 1.6, 2.2], painter=matte(GLOW_CYAN_BLUE, noise=0, border=0, emissive=True))
+    model.add_cube("back_railgun_barrel", origin=[-2.6, 56.8 + dy, -34.0 + dz], size=[5.2, 1.8, 22.8], painter=matte(GUNMETAL_LIGHT))
+    model.add_cube("back_railgun_barrel", origin=[-2.6, 54.0 + dy, -34.0 + dz], size=[5.2, 1.8, 22.8], painter=matte(GUNMETAL))
+    model.add_cube("back_railgun_barrel", origin=[-1.2, 55.6 + dy, -34.5 + dz], size=[2.4, 1.4, 23.2], painter=matte(GLOW_CORE, noise=0, border=0, emissive=True))
+    model.add_cube("back_railgun_barrel", origin=[-3.0, 53.6 + dy, -35.0 + dz], size=[6.0, 5.4, 2.2], painter=matte(GUNMETAL_DARK), face_painters={"north": matte(BORE_BLACK, noise=1)})
 
-    # 2. Siege Cannon (muzzle z = -31.0 -> 1.875 blocks)
-    model.add_bone("back_siege_cannon", [0.0, 56.0, -1.0], parent="back_weapon_pitch")
-    model.add_bone("back_siege_barrel", [0.0, 56.0, -11.0], parent="back_siege_cannon")
-    model.add_cube("back_siege_cannon", origin=[-4.4, 53.4, -10.5], size=[8.8, 7.2, 19.5], painter=matte(OLIVE_MAIN), face_painters={"east": hazard(), "west": hazard()})
-    model.add_cube("back_siege_cannon", origin=[-3.2, 54.2, 8.8], size=[6.4, 5.4, 4.0], painter=matte(GUNMETAL_DARK))
-    model.add_cube("back_siege_cannon", origin=[-5.4, 55.6, -8.5], size=[1.4, 2.8, 6.0], painter=matte(GUNMETAL_DARK), face_painters={"north": optic_lens(GLOW_AMBER)})
-    model.add_cube("back_siege_barrel", origin=[-2.6, 54.0, -28.0], size=[5.2, 5.0, 18.0], painter=matte(GUNMETAL))
-    model.add_cube("back_siege_barrel", origin=[-3.1, 53.6, -18.5], size=[6.2, 5.8, 4.2], painter=matte(OLIVE_DARK))
-    model.add_cube("back_siege_barrel", origin=[-3.2, 53.4, -31.2], size=[6.4, 6.0, 3.4], painter=matte(GUNMETAL_DARK), face_painters={"north": matte(BORE_BLACK, noise=1)})
-    model.add_cube("back_siege_barrel", origin=[-1.6, 59.0, -24.0], size=[3.2, 0.9, 7.0], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
+    # 2. Siege Cannon (muzzle z = -28.5 -> 30.0 px = 1.875 blocks from z = +1.5)
+    model.add_bone("back_siege_cannon", [0.0, 56.0 + dy, -1.0 + dz], parent="back_weapon_pitch")
+    model.add_bone("back_siege_barrel", [0.0, 56.0 + dy, -11.0 + dz], parent="back_siege_cannon")
+    model.add_cube("back_siege_cannon", origin=[-4.6, 53.4 + dy, -10.5 + dz], size=[9.2, 7.2, 19.5], painter=matte(OLIVE_MAIN), face_painters={"east": hazard(), "west": hazard()})
+    model.add_cube("back_siege_cannon", origin=[-3.4, 54.2 + dy, 8.8 + dz], size=[6.8, 5.4, 4.0], painter=matte(GUNMETAL_DARK))
+    model.add_cube("back_siege_cannon", origin=[-5.6, 55.6 + dy, -8.5 + dz], size=[1.4, 2.8, 6.0], painter=matte(GUNMETAL_DARK), face_painters={"north": optic_lens(GLOW_AMBER)})
+    model.add_cube("back_siege_barrel", origin=[-2.6, 54.0 + dy, -28.0 + dz], size=[5.2, 5.0, 18.0], painter=matte(GUNMETAL))
+    model.add_cube("back_siege_barrel", origin=[-3.1, 53.6 + dy, -18.5 + dz], size=[6.2, 5.8, 4.2], painter=matte(OLIVE_DARK))
+    model.add_cube("back_siege_barrel", origin=[-3.2, 53.4 + dy, -31.0 + dz], size=[6.4, 6.0, 3.4], painter=matte(GUNMETAL_DARK), face_painters={"north": matte(BORE_BLACK, noise=1)})
+    model.add_cube("back_siege_barrel", origin=[-1.6, 59.0 + dy, -24.0 + dz], size=[3.2, 0.9, 7.0], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
 
-    # 3. 12-Tube Saturation Rocket Launcher (front z = -15.0 -> 0.875 blocks)
-    model.add_bone("back_saturation_rocket", [0.0, 56.0, -1.0], parent="back_weapon_pitch")
-    model.add_bone("back_rocket_pod", [0.0, 56.0, -1.0], parent="back_saturation_rocket")
-    model.add_cube("back_rocket_pod", origin=[-6.6, 52.6, -14.8], size=[13.2, 8.8, 18.0], painter=matte(OLIVE_MAIN), face_painters={"east": hazard(), "west": hazard()})
-    model.add_cube("back_rocket_pod", origin=[-7.0, 52.2, -13.6], size=[14.0, 2.0, 16.0], painter=matte(GUNMETAL_DARK))
-    model.add_cube("back_rocket_pod", origin=[-6.0, 53.4, 3.0], size=[12.0, 7.2, 1.2], painter=vented_metal())
+    # 3. 12-Tube Saturation Rocket Launcher (front z = -12.5 -> 14.0 px = 0.875 blocks from z = +1.5)
+    model.add_bone("back_saturation_rocket", [0.0, 56.0 + dy, -1.0 + dz], parent="back_weapon_pitch")
+    model.add_bone("back_rocket_pod", [0.0, 56.0 + dy, -1.0 + dz], parent="back_saturation_rocket")
+    model.add_cube("back_rocket_pod", origin=[-6.6, 52.6 + dy, -14.8 + dz], size=[13.2, 8.8, 18.0], painter=matte(OLIVE_MAIN), face_painters={"east": hazard(), "west": hazard()})
+    model.add_cube("back_rocket_pod", origin=[-7.0, 52.2 + dy, -13.6 + dz], size=[14.0, 2.0, 16.0], painter=matte(GUNMETAL_DARK))
+    model.add_cube("back_rocket_pod", origin=[-6.0, 53.4 + dy, 3.0 + dz], size=[12.0, 7.2, 1.2], painter=vented_metal())
     for row in range(3):
-        ry = 53.4 + row * 2.5
+        ry = 53.4 + dy + row * 2.5
         for col in range(4):
             rx = -5.4 + col * 2.9
-            model.add_cube("back_rocket_pod", origin=[rx, ry, -15.2], size=[2.1, 2.0, 0.5], painter=matte(BORE_BLACK, noise=2))
-            model.add_cube("back_rocket_pod", origin=[rx + 0.55, ry + 0.5, -15.45], size=[1.0, 1.0, 0.4], painter=matte(GLOW_WARHEAD, noise=0, border=0, emissive=True))
+            model.add_cube("back_rocket_pod", origin=[rx, ry, -15.0 + dz], size=[2.1, 2.0, 0.5], painter=matte(BORE_BLACK, noise=2))
+            model.add_cube("back_rocket_pod", origin=[rx + 0.55, ry + 0.5, -15.25 + dz], size=[1.0, 1.0, 0.4], painter=matte(GLOW_WARHEAD, noise=0, border=0, emissive=True))
 
-    # 4. Beacon-Guided Artillery Mortar (front z = -23.0 -> 1.375 blocks)
-    model.add_bone("back_beacon_artillery", [0.0, 56.0, -1.0], parent="back_weapon_pitch")
-    model.add_bone("back_beacon_tube", [0.0, 56.0, -4.0], parent="back_beacon_artillery")
-    model.add_cube("back_beacon_artillery", origin=[-4.8, 53.2, -8.5], size=[9.6, 6.2, 15.0], painter=matte(ARMOR_SLATE))
-    # Target laser designator radar dish on right side of mortar carriage
-    model.add_cube("back_beacon_artillery", origin=[-7.6, 55.2, -7.0], size=[3.0, 4.4, 4.8], painter=matte(GUNMETAL_DARK), face_painters={"north": optic_lens(GLOW_WARHEAD)})
-    model.add_cube("back_beacon_artillery", origin=[4.6, 55.0, -6.0], size=[2.2, 3.8, 6.0], painter=matte(OLIVE_DARK))
-    model.add_cube("back_beacon_tube", origin=[-3.0, 53.8, -22.8], size=[6.0, 6.0, 19.0], painter=matte(GUNMETAL))
-    model.add_cube("back_beacon_tube", origin=[-3.6, 53.2, -23.2], size=[7.2, 7.2, 2.6], painter=matte(GUNMETAL_DARK), face_painters={"north": matte(BORE_BLACK, noise=1)})
-    model.add_cube("back_beacon_tube", origin=[-1.4, 59.8, -18.0], size=[2.8, 1.0, 10.0], painter=matte(GLOW_WARHEAD, noise=0, border=0, emissive=True))
+    # 4. Beacon-Guided Artillery Mortar (front z = -20.5 -> 22.0 px = 1.375 blocks from z = +1.5)
+    model.add_bone("back_beacon_artillery", [0.0, 56.0 + dy, -1.0 + dz], parent="back_weapon_pitch")
+    model.add_bone("back_beacon_tube", [0.0, 56.0 + dy, -4.0 + dz], parent="back_beacon_artillery")
+    model.add_cube("back_beacon_artillery", origin=[-4.8, 53.2 + dy, -8.5 + dz], size=[9.6, 6.2, 15.0], painter=matte(ARMOR_SLATE))
+    model.add_cube("back_beacon_artillery", origin=[-7.6, 55.2 + dy, -7.0 + dz], size=[3.0, 4.4, 4.8], painter=matte(GUNMETAL_DARK), face_painters={"north": optic_lens(GLOW_WARHEAD)})
+    model.add_cube("back_beacon_artillery", origin=[4.6, 55.0 + dy, -6.0 + dz], size=[2.2, 3.8, 6.0], painter=matte(OLIVE_DARK))
+    model.add_cube("back_beacon_tube", origin=[-3.0, 53.8 + dy, -22.8 + dz], size=[6.0, 6.0, 19.0], painter=matte(GUNMETAL))
+    model.add_cube("back_beacon_tube", origin=[-3.6, 53.2 + dy, -23.0 + dz], size=[7.2, 7.2, 2.6], painter=matte(GUNMETAL_DARK), face_painters={"north": matte(BORE_BLACK, noise=1)})
+    model.add_cube("back_beacon_tube", origin=[-1.4, 59.8 + dy, -18.0 + dz], size=[2.8, 1.0, 10.0], painter=matte(GLOW_WARHEAD, noise=0, border=0, emissive=True))
 
 
 def generate_bastion_mech_model() -> None:
@@ -356,86 +442,185 @@ def generate_bastion_mech_model() -> None:
     model = GeoModelBuilder(
         "geometry.villagerwarfare.bastion_mech",
         atlas,
-        visible_bounds_w=6.4,
-        visible_bounds_h=5.2,
+        visible_bounds_w=7.5,
+        visible_bounds_h=7.4,
     )
 
     model.add_bone("root", [0, 0, 0])
-    model.add_bone("pelvis", [0, 20, 0], parent="root")
-    model.add_bone("left_leg", [8.5, 20, 0], parent="pelvis")
-    model.add_bone("right_leg", [-8.5, 20, 0], parent="pelvis")
+    model.add_bone("pelvis", [0, 25.0 + PELVIS_LIFT_PX, 0], parent="root")
+    model.add_bone("left_leg", [11.2, 25.0 + PELVIS_LIFT_PX, 0], parent="pelvis")
+    model.add_bone("right_leg", [-11.2, 25.0 + PELVIS_LIFT_PX, 0], parent="pelvis")
 
-    # 4 Hydraulic Stabilizer Outrigger Legs (rest geo pose = deployed touching y=2.0 -> flush y=0 on pelvis -2px drop!)
-    model.add_bone("anchor_fl", [10.0, 17.0, -7.0], parent="pelvis")
-    model.add_bone("anchor_fr", [-10.0, 17.0, -7.0], parent="pelvis")
-    model.add_bone("anchor_rl", [10.0, 17.0, 7.0], parent="pelvis")
-    model.add_bone("anchor_rr", [-10.0, 17.0, 7.0], parent="pelvis")
+    model.add_bone("torso", [0, 30.5 + UPPER_BODY_LIFT_PX, 0], parent="pelvis")
+    model.add_bone("head", [0, 60.0 + UPPER_BODY_LIFT_PX, -4.5], parent="torso")
+    model.add_bone("backpack", [0, 46.0 + UPPER_BODY_LIFT_PX, 11.5], parent="torso")
 
-    model.add_bone("torso", [0, 24, 0], parent="pelvis")
-    model.add_bone("head", [0, 46, -2.5], parent="torso")
-    model.add_bone("backpack", [0, 36, 9.5], parent="torso")
+    # =========================================================================
+    # 1. COMPACT HEAVY PELVIS & HAZARD BELT (y = 27.6..37.0)
+    # =========================================================================
+    model.add_cube("pelvis", origin=[-12.0, 29.4, -7.8], size=[24.0, 7.6, 15.6], painter=matte(ARMOR_SLATE))
+    model.add_cube("pelvis", origin=[-4.6, 27.6, -8.4], size=[9.2, 6.2, 5.4], painter=matte(ARMOR_SLATE))
+    model.add_cube("pelvis", origin=[-11.8, 33.6, -8.8], size=[23.6, 2.4, 1.8], painter=hazard())
+    model.add_cube("pelvis", origin=[12.0, 32.8, -6.2], size=[4.0, 4.2, 12.4], painter=matte(OLIVE_MAIN), face_painters={"west": hazard()})
+    model.add_cube("pelvis", origin=[-16.0, 32.8, -6.2], size=[4.0, 4.2, 12.4], painter=matte(OLIVE_MAIN), face_painters={"east": hazard()})
+    model.add_cube("pelvis", origin=[-11.0, 29.2, 7.2], size=[22.0, 7.2, 2.6], painter=matte(GUNMETAL_DARK))
 
-    # 1. Pelvis & Heavy Fortress Legs
-    model.add_cube("pelvis", origin=[-9.5, 18.0, -6.0], size=[19.0, 6.5, 12.0], painter=matte(ARMOR_SLATE))
-    model.add_cube("pelvis", origin=[-5.0, 15.8, -6.6], size=[10.0, 4.4, 2.4], painter=matte(OLIVE_DARK))
-    model.add_cube("pelvis", origin=[-10.4, 17.6, -4.5], size=[1.4, 3.6, 9.0], painter=hazard())
-    model.add_cube("pelvis", origin=[9.0, 17.6, -4.5], size=[1.4, 3.6, 9.0], painter=hazard())
+    # =========================================================================
+    # 2. STOCKY FORTRESS LEGS, SOLID KNEE CORE, ARMORED THIGHS & DIAGONAL PISTONS (y = 0..35.4)
+    # =========================================================================
+    for bone_name, piston_bone, is_left, sign in (
+        ("left_leg", "left_thigh_piston", True, 1.0),
+        ("right_leg", "right_thigh_piston", False, -1.0),
+    ):
+        cx = sign * 11.2
+        # Massive armored fortress boot (y = 0.0..3.8)
+        model.add_cube(bone_name, origin=[cx - 7.2, 0.0, -8.8], size=[14.4, 3.8, 16.8], painter=matte(CHASSIS_DARK))
+        model.add_cube(bone_name, origin=[cx - 6.0, 0.0, -10.2], size=[12.0, 2.6, 2.0], painter=matte(GUNMETAL))
+        model.add_cube(bone_name, origin=[cx - 5.6, 0.0, 7.2], size=[11.2, 2.6, 1.8], painter=matte(GUNMETAL_DARK))
 
-    for bone_name, sign in (("left_leg", 1.0), ("right_leg", -1.0)):
-        cx = sign * 8.5
-        model.add_cube(bone_name, origin=[cx - 4.4, 14.5, -4.4], size=[8.8, 5.6, 8.8], painter=matte(GUNMETAL_DARK))
-        model.add_cube(bone_name, origin=[cx - 4.8, 8.2, -5.0], size=[9.6, 8.4, 10.0], painter=camo())
-        model.add_cube(bone_name, origin=[cx - 4.0, 6.8, -6.0], size=[8.0, 4.4, 2.0], painter=matte(ARMOR_SLATE))
-        model.add_cube(bone_name, origin=[cx - 4.8, 2.4, -4.8], size=[9.6, 6.2, 9.6], painter=matte(OLIVE_DARK))
-        model.add_cube(bone_name, origin=[cx - 5.0, 2.2, -5.2], size=[10.0, 2.0, 10.4], painter=matte(GUNMETAL_DARK), face_painters={"north": hazard(), "east": hazard(), "west": hazard()})
-        model.add_cube(bone_name, origin=[cx - 5.4, 0.0, -6.6], size=[10.8, 2.8, 12.6], painter=matte(CHASSIS_DARK))
+        # Extra-thick flared lower leg / calf greave (total calf width = 17.2 px)
+        model.add_cube(bone_name, origin=[cx - 6.8, 3.2, -6.8], size=[13.6, 12.2, 13.8], painter=matte(OLIVE_DARK))
+        model.add_cube(
+            bone_name,
+            origin=[cx - 7.3, 3.4, -7.4],
+            size=[14.6, 2.6, 14.8],
+            painter=matte(GUNMETAL_DARK),
+            face_painters={"north": hazard(), "east": hazard(), "west": hazard()},
+        )
+        # Flared outer calf bastion slab
+        model.add_cube(
+            bone_name,
+            origin=[cx + sign * 6.4 - (2.2 if not is_left else 0.0), 3.8, -6.2],
+            size=[2.2, 10.6, 12.4],
+            painter=camo(),
+        )
+        # Inner calf reinforcement plate (leaves >= 5.6 px gap between legs)
+        model.add_cube(
+            bone_name,
+            origin=[cx - sign * 6.8 - (1.4 if is_left else 0.0), 4.0, -5.7],
+            size=[1.4, 9.8, 11.4],
+            painter=matte(ARMOR_SLATE),
+        )
+        # Heavy protruding front shin shield & stepped reactive plate
+        model.add_cube(bone_name, origin=[cx - 5.6, 5.2, -8.6], size=[11.2, 9.6, 2.4], painter=matte(ARMOR_SLATE))
+        model.add_cube(bone_name, origin=[cx - 4.8, 6.2, -9.2], size=[9.6, 6.8, 1.0], painter=matte(OLIVE_MAIN))
+        # Heavy rear calf hydraulic armor housing & twin vertical steel pistons
+        model.add_cube(bone_name, origin=[cx - 4.4, 4.4, 6.4], size=[8.8, 9.4, 2.8], painter=matte(GUNMETAL_DARK))
+        for px_off in (-2.5, 2.5):
+            model.add_cube(bone_name, origin=[cx + px_off - 1.1, 7.6, 6.8], size=[2.2, 10.2, 2.0], painter=matte(GUNMETAL_LIGHT))
 
-    # 4 Outrigger Stabilizer Struts & Ground Spades (extended down to y=2.0 in anchor pose)
-    for bname, sx, sz in (("anchor_fl", 1.0, -1.0), ("anchor_fr", -1.0, -1.0), ("anchor_rl", 1.0, 1.0), ("anchor_rr", -1.0, 1.0)):
-        hx = sx * 10.0
-        hz = sz * 7.0
-        model.add_cube(bname, origin=[hx - 2.0, 13.5, hz - 2.0], size=[4.0, 4.5, 4.0], painter=matte(GUNMETAL_DARK))
-        fx = sx * 15.5
-        fz = sz * 11.5
-        model.add_cube(bname, origin=[min(hx, fx) - 1.5, 6.5, min(hz, fz) - 1.5], size=[abs(fx - hx) + 3.0, 8.0, abs(fz - hz) + 3.0], painter=matte(OLIVE_MAIN))
-        model.add_cube(bname, origin=[fx - 3.2, 2.0, fz - 3.2], size=[6.4, 4.8, 6.4], painter=matte(GUNMETAL_DARK), face_painters={"north": hazard(), "south": hazard(), "east": hazard(), "west": hazard()})
+        # Massive knee bastion guard (y = 13.4..19.2)
+        model.add_cube(bone_name, origin=[cx - 5.8, 13.4, -9.2], size=[11.6, 5.4, 3.4], painter=matte(ARMOR_SLATE), face_painters={"up": matte(OLIVE_MAIN)})
+        model.add_cube(bone_name, origin=[cx - 4.8, 18.2, -8.2], size=[9.6, 1.0, 2.2], painter=matte(OLIVE_DARK))
 
-    # 2. Fortress Torso & Glowing Rear Exhaust Radiator Weakpoint (+Z)
-    model.add_cube("torso", origin=[-12.5, 24.0, -7.2], size=[25.0, 20.0, 14.4], painter=matte(ARMOR_SLATE))
-    model.add_cube("torso", origin=[-13.5, 27.5, -8.5], size=[27.0, 14.8, 16.4], painter=camo(), face_painters={"north": emerald_plate(ARMOR_SLATE)})
-    model.add_cube("torso", origin=[-11.8, 39.2, -9.8], size=[23.6, 5.2, 3.2], painter=matte(OLIVE_DARK), face_painters={"north": hazard()})
-    model.add_cube("torso", origin=[-8.0, 30.0, -9.0], size=[3.0, 5.2, 0.9], painter=optic_lens(GLOW_CYAN_GREEN))
-    model.add_cube("torso", origin=[5.0, 30.0, -9.0], size=[3.0, 5.2, 0.9], painter=optic_lens(GLOW_CYAN_GREEN))
-    # Heavy shoulder armor bolsters (sides ±12..16)
-    model.add_cube("torso", origin=[11.5, 41.0, -5.5], size=[5.4, 5.2, 11.0], painter=matte(OLIVE_MAIN))
-    model.add_cube("torso", origin=[-16.9, 41.0, -5.5], size=[5.4, 5.2, 11.0], painter=matte(OLIVE_MAIN))
+        # Solid mechanical knee core & joint (y = 14.0..22.6 — eliminates side-view air gap)
+        model.add_cube(bone_name, origin=[cx - 4.8, 14.0, -5.6], size=[9.6, 8.6, 11.2], painter=matte(GUNMETAL_DARK))
+        model.add_cube(bone_name, origin=[cx - 3.8, 14.6, 4.8], size=[7.6, 7.6, 2.4], painter=matte(GUNMETAL_DARK))
+        model.add_cube(bone_name, origin=[cx - 3.6, 19.0, -6.6], size=[7.2, 3.0, 1.8], painter=matte(GUNMETAL))
+        model.add_cube(
+            bone_name,
+            origin=[cx + sign * 4.4 - (1.8 if not is_left else 0.0), 19.2, -2.6],
+            size=[1.8, 2.6, 5.2],
+            painter=matte(GUNMETAL_LIGHT),
+        )
+        model.add_cube(
+            bone_name,
+            origin=[cx - sign * 4.0 - (2.4 if is_left else 0.0), 19.2, -3.6],
+            size=[2.4, 2.6, 3.2],
+            painter=matte(GUNMETAL_DARK),
+        )
 
-    # 3. Recessed Command Cupola Head
-    model.add_cube("head", origin=[-4.8, 45.2, -6.4], size=[9.6, 5.4, 8.6], painter=matte(ARMOR_SLATE))
-    model.add_cube("head", origin=[-5.4, 48.0, -7.0], size=[10.8, 3.2, 9.8], painter=matte(OLIVE_MAIN))
-    model.add_cube("head", origin=[-4.8, 46.6, -7.5], size=[9.6, 2.2, 1.2], painter=matte(GUNMETAL_DARK), face_painters={"north": optic_lens(GLOW_CYAN_GREEN)})
-    model.add_cube("head", origin=[-1.2, 51.2, -2.0], size=[2.4, 1.2, 2.4], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
+        # Stocky heavy armored thigh (y = 21.8..33.4) & upper hip axle drum (y = 30.8..35.4)
+        model.add_cube(bone_name, origin=[cx - 5.8, 21.8, -6.0], size=[11.6, 11.6, 12.0], painter=matte(ARMOR_SLATE))
+        model.add_cube(bone_name, origin=[cx - 4.8, 22.8, -6.4], size=[9.6, 9.4, 0.7], painter=matte(ARMOR_SLATE, border=-14))
+        model.add_cube(
+            bone_name,
+            origin=[cx + sign * 5.4 - (1.6 if not is_left else 0.0), 22.8, -5.0],
+            size=[1.6, 9.4, 10.0],
+            painter=camo(),
+        )
+        model.add_cube(bone_name, origin=[cx - 4.2, 22.4, 5.4], size=[8.4, 9.6, 2.2], painter=matte(GUNMETAL_DARK))
+        model.add_cube(bone_name, origin=[cx - 5.0, 30.8, -5.0], size=[10.0, 4.6, 10.0], painter=matte(GUNMETAL_DARK))
 
-    # 4. Rear Power Pack + Glowing Heat Vent Weakpoint Grille (+Z face)
-    model.add_cube("backpack", origin=[-9.4, 27.5, 7.6], size=[18.8, 16.5, 6.8], painter=matte(OLIVE_DARK))
-    # Exposed glowing orange heat-sink radiator louvers on the back (±60° weakpoint telegraph)
-    model.add_cube("backpack", origin=[-7.6, 29.0, 14.0], size=[15.2, 11.5, 1.4], painter=matte(GUNMETAL_DARK))
-    for vy in (30.2, 33.4, 36.6):
-        model.add_cube("backpack", origin=[-6.4, vy, 14.8], size=[12.8, 1.8, 0.9], painter=matte(GLOW_EXHAUST, noise=0, border=0, emissive=True))
-    for ax in (-7.2, 6.2):
-        model.add_cube("backpack", origin=[ax, 43.8, 11.2], size=[1.0, 12.0, 1.0], painter=matte(CHASSIS_DARK, noise=1, border=0))
-        model.add_cube("backpack", origin=[ax - 0.35, 55.8, 10.85], size=[1.7, 1.7, 1.7], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
+        # Compact inner diagonal hydraulic piston strut connecting crotch underside to inner knee anchor
+        px = sign * 3.8
+        model.add_bone(
+            piston_bone,
+            [px, 29.4, -2.2],
+            parent=bone_name,
+            rotation=[0.0, 0.0, -sign * 20.0],
+        )
+        model.add_cube(piston_bone, origin=[px - 1.2, 28.4, -3.4], size=[2.4, 1.6, 2.4], painter=matte(CHASSIS_DARK))
+        model.add_cube(piston_bone, origin=[px - 1.05, 24.0, -3.25], size=[2.1, 4.8, 2.1], painter=matte(GUNMETAL_DARK))
+        model.add_cube(piston_bone, origin=[px - 1.25, 23.4, -3.45], size=[2.5, 1.0, 2.5], painter=matte(GUNMETAL))
+        model.add_cube(piston_bone, origin=[px - 0.7, 20.2, -2.9], size=[1.4, 3.6, 1.4], painter=matte(GUNMETAL_LIGHT))
+        model.add_cube(piston_bone, origin=[px - 1.1, 19.4, -3.3], size=[2.2, 1.4, 2.2], painter=matte(GUNMETAL_DARK))
+
+    # =========================================================================
+    # 3. MASSIVE MULTI-LAYERED FORTRESS TORSO & GORGET COLLAR (y = 36.0..67.2)
+    # =========================================================================
+    model.add_cube("torso", origin=[-16.5, 32.0 + UPPER_BODY_LIFT_PX, -9.2], size=[33.0, 26.0, 18.4], painter=matte(ARMOR_SLATE))
+    model.add_cube(
+        "torso",
+        origin=[-18.0, 35.0 + UPPER_BODY_LIFT_PX, -11.2],
+        size=[36.0, 19.5, 21.6],
+        painter=camo(),
+        face_painters={"north": emerald_plate(ARMOR_SLATE)},
+    )
+    # Lower abdominal armored waist belt + twin exposed hydraulic pistons (above pelvis hazard belt)
+    model.add_cube("torso", origin=[-14.0, 32.0 + UPPER_BODY_LIFT_PX, -10.0], size=[28.0, 3.2, 2.0], painter=matte(OLIVE_DARK))
+    for tx in (-9.6, 6.2):
+        model.add_cube("torso", origin=[tx, 32.0 + UPPER_BODY_LIFT_PX, -10.6], size=[3.4, 3.6, 1.8], painter=matte(GUNMETAL_LIGHT))
+    # Bolt-on reactive pectoral armor blocks & glowing chest sensor slits
+    model.add_cube("torso", origin=[-16.8, 37.5 + UPPER_BODY_LIFT_PX, -12.4], size=[6.8, 12.0, 1.8], painter=matte(OLIVE_MAIN))
+    model.add_cube("torso", origin=[10.0, 37.5 + UPPER_BODY_LIFT_PX, -12.4], size=[6.8, 12.0, 1.8], painter=matte(OLIVE_MAIN))
+    model.add_cube("torso", origin=[-9.2, 39.5 + UPPER_BODY_LIFT_PX, -11.8], size=[3.4, 6.2, 1.0], painter=optic_lens(GLOW_CYAN_GREEN))
+    model.add_cube("torso", origin=[5.8, 39.5 + UPPER_BODY_LIFT_PX, -11.8], size=[3.4, 6.2, 1.0], painter=optic_lens(GLOW_CYAN_GREEN))
+    # Heavy overhanging upper chest glacis brow shield & beveled roof slab
+    model.add_cube("torso", origin=[-16.6, 51.5 + UPPER_BODY_LIFT_PX, -13.0], size=[33.2, 6.8, 4.6], painter=matte(OLIVE_DARK), face_painters={"north": hazard()})
+    model.add_cube("torso", origin=[-15.5, 57.5 + UPPER_BODY_LIFT_PX, -11.2], size=[31.0, 2.5, 20.4], painter=matte(ARMOR_SLATE))
+    # Fortress neck gorget walls flanking the recessed cupola head
+    model.add_cube("torso", origin=[6.8, 58.0 + UPPER_BODY_LIFT_PX, -9.5], size=[3.8, 5.2, 11.5], painter=matte(OLIVE_DARK))
+    model.add_cube("torso", origin=[-10.6, 58.0 + UPPER_BODY_LIFT_PX, -9.5], size=[3.8, 5.2, 11.5], painter=matte(OLIVE_DARK))
+    # Massive shoulder bastion bolsters (mount deck flush at y = 64.0)
+    model.add_cube("torso", origin=[14.5, 51.5 + UPPER_BODY_LIFT_PX, -8.0], size=[7.0, 8.5, 16.0], painter=matte(OLIVE_MAIN))
+    model.add_cube("torso", origin=[-21.5, 51.5 + UPPER_BODY_LIFT_PX, -8.0], size=[7.0, 8.5, 16.0], painter=matte(OLIVE_MAIN))
+
+    # =========================================================================
+    # 4. RECESSED COMMAND CUPOLA HEAD (helmet top 70.8 px, strobe top 72.2 px)
+    # =========================================================================
+    model.add_cube("head", origin=[-6.0, 59.0 + UPPER_BODY_LIFT_PX, -10.0], size=[12.0, 6.6, 10.6], painter=matte(ARMOR_SLATE))
+    model.add_cube("head", origin=[-6.8, 63.0 + UPPER_BODY_LIFT_PX, -10.8], size=[13.6, 3.8, 12.0], painter=matte(OLIVE_MAIN))
+    model.add_cube("head", origin=[-5.8, 60.8 + UPPER_BODY_LIFT_PX, -11.2], size=[11.6, 2.4, 1.4], painter=matte(GUNMETAL_DARK), face_painters={"north": optic_lens(GLOW_CYAN_GREEN)})
+    model.add_cube("head", origin=[-7.6, 60.4 + UPPER_BODY_LIFT_PX, -6.0], size=[1.6, 3.6, 4.6], painter=matte(GUNMETAL_DARK))
+    model.add_cube("head", origin=[6.0, 60.4 + UPPER_BODY_LIFT_PX, -6.0], size=[1.6, 3.6, 4.6], painter=matte(GUNMETAL_DARK))
+    model.add_cube("head", origin=[-1.5, 66.8 + UPPER_BODY_LIFT_PX, -5.5], size=[3.0, 1.4, 3.0], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
+
+    # =========================================================================
+    # 5. REAR POWER PACK + GLOWING HEAT VENT WEAKPOINT GRILLE (+Z face)
+    # =========================================================================
+    model.add_cube("backpack", origin=[-12.5, 34.0 + UPPER_BODY_LIFT_PX, 9.6], size=[25.0, 22.5, 9.2], painter=matte(OLIVE_DARK))
+    model.add_cube("backpack", origin=[-14.8, 36.5 + UPPER_BODY_LIFT_PX, 10.2], size=[2.6, 17.5, 7.6], painter=matte(ARMOR_SLATE))
+    model.add_cube("backpack", origin=[12.2, 36.5 + UPPER_BODY_LIFT_PX, 10.2], size=[2.6, 17.5, 7.6], painter=matte(ARMOR_SLATE))
+    model.add_cube("backpack", origin=[-10.0, 36.0 + UPPER_BODY_LIFT_PX, 18.4], size=[20.0, 15.6, 1.6], painter=matte(GUNMETAL_DARK))
+    for vy in (37.2, 40.6, 44.0, 47.4):
+        model.add_cube("backpack", origin=[-8.4, vy + UPPER_BODY_LIFT_PX, 19.4], size=[16.8, 2.0, 1.0], painter=matte(GLOW_EXHAUST, noise=0, border=0, emissive=True))
+    for ax in (-10.6, 9.6):
+        model.add_cube("backpack", origin=[ax, 56.5 + UPPER_BODY_LIFT_PX, 13.5], size=[1.0, 13.0, 1.0], painter=matte(CHASSIS_DARK, noise=1, border=0))
+        model.add_cube("backpack", origin=[ax - 0.5, 69.5 + UPPER_BODY_LIFT_PX, 13.0], size=[2.0, 2.0, 2.0], painter=matte(GLOW_AMBER, noise=0, border=0, emissive=True))
 
     # Ammo feeds for gatlings
     for bname, is_l in (("right_ammo_feed", False), ("left_ammo_feed", True)):
-        sx_feed = 12.0 if is_l else -12.0
-        model.add_bone(bname, [sx_feed, 30.0, 4.0], parent="backpack")
-        model.add_cube(bname, origin=[sx_feed - 2.7, 28.4, 4.2], size=[5.4, 6.2, 6.2], painter=matte(OLIVE_MAIN))
-        model.add_cube(bname, origin=[sx_feed - 1.3, 29.0, -1.8], size=[2.6, 2.2, 6.2], painter=paint_brass_belt)
+        sx_feed = 16.5 if is_l else -16.5
+        model.add_bone(bname, [sx_feed, 39.5 + UPPER_BODY_LIFT_PX, 5.0], parent="backpack")
+        model.add_cube(bname, origin=[sx_feed - 3.0, 37.8 + UPPER_BODY_LIFT_PX, 5.2], size=[6.0, 6.8, 6.8], painter=matte(OLIVE_MAIN))
+        model.add_cube(bname, origin=[sx_feed - 1.4, 38.4 + UPPER_BODY_LIFT_PX, -2.5], size=[2.8, 2.4, 7.8], painter=paint_brass_belt)
 
-    # 5. Dual Mirrored Shoulders & Dual Arms & Dorsal Back Deploy Weapons
-    add_shoulder_hardpoint(model, "left_sh", 14.0)
-    add_shoulder_hardpoint(model, "right_sh", -14.0)
+    # =========================================================================
+    # 6. DUAL MIRRORED SHOULDERS & DUAL ARMS & DORSAL BACK DEPLOY WEAPONS
+    # =========================================================================
+    add_shoulder_hardpoint(model, "left_sh", 18.0)
+    add_shoulder_hardpoint(model, "right_sh", -18.0)
     add_arm_module_bones(model, "left", is_left=True)
     add_arm_module_bones(model, "right", is_left=False)
     add_back_deploy_weapons(model)
@@ -544,18 +729,19 @@ def finalize_icon(pixels: List[List[Optional[Color]]], item_id: str) -> None:
 
 
 def generate_icons() -> None:
-    # 1. bastion_mech_spawn_egg
+    # 1. bastion_mech_spawn_egg (thick fortress legs + tall heavy hull)
     c = blank_canvas()
-    fill_rect(c, 5, 22, 26, 26, GUNMETAL_DARK)
-    fill_rect(c, 4, 24, 8, 28, HAZARD_YELLOW)
-    fill_rect(c, 23, 24, 27, 28, HAZARD_YELLOW)
-    fill_rect(c, 8, 12, 23, 22, OLIVE_MAIN)
-    fill_rect(c, 6, 13, 8, 21, ARMOR_SLATE)
-    fill_rect(c, 23, 13, 25, 21, ARMOR_SLATE)
-    fill_rect(c, 11, 8, 20, 12, OLIVE_LIGHT)
-    fill_rect(c, 12, 10, 19, 11, GLOW_CYAN_GREEN)
+    fill_rect(c, 5, 22, 12, 28, GUNMETAL_DARK)
+    fill_rect(c, 19, 22, 26, 28, GUNMETAL_DARK)
+    fill_rect(c, 6, 23, 11, 25, OLIVE_DARK)
+    fill_rect(c, 20, 23, 25, 25, OLIVE_DARK)
+    fill_rect(c, 7, 11, 24, 22, OLIVE_MAIN)
+    fill_rect(c, 5, 12, 7, 21, ARMOR_SLATE)
+    fill_rect(c, 24, 12, 26, 21, ARMOR_SLATE)
+    fill_rect(c, 11, 7, 20, 11, OLIVE_LIGHT)
+    fill_rect(c, 12, 9, 19, 10, GLOW_CYAN_GREEN)
     fill_rect(c, 13, 3, 27, 6, GUNMETAL_LIGHT)
-    fill_rect(c, 12, 6, 19, 9, GUNMETAL_DARK)
+    fill_rect(c, 12, 6, 19, 8, GUNMETAL_DARK)
     fill_rect(c, 15, 4, 25, 5, GLOW_CYAN_BLUE)
     finalize_icon(c, "bastion_mech_spawn_egg")
 

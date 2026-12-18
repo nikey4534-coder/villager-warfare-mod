@@ -34,6 +34,7 @@ public final class MechArmRuntime {
     public float heat = 0.0F;
     public boolean overheated = false;
     public int spinUpTicks = 0;
+    public int spinUpStartTick = -1;
     public int gatlingAccum = 0;
     public int cooldownTicks = 0;
     public int meleeCooldownTicks = 0;
@@ -41,6 +42,8 @@ public final class MechArmRuntime {
     public int burstShotDelay = 0;
     public int soundCooldown = 0;
     public int spinSoundCooldown = 0;
+    public int gatlingSweepHoldTicks = 0;
+    public int gatlingSweepHoldUntilTick = -1;
     public int targetEntityId = -1;
     public final ChainfistBehavior.ArmChannel chainChannel;
 
@@ -161,9 +164,20 @@ public final class MechArmRuntime {
         this.chainChannel.resetServerState(data);
     }
 
-    public void resetCombatState(SynchedEntityData data) {
+    public boolean isGatlingSweepingHot(int currentTick) {
+        return !this.overheated && this.gatlingSweepHoldUntilTick >= 0 && currentTick < this.gatlingSweepHoldUntilTick;
+    }
+
+    public void resetGatlingState() {
         this.spinUpTicks = 0;
+        this.spinUpStartTick = -1;
         this.gatlingAccum = 0;
+        this.gatlingSweepHoldTicks = 0;
+        this.gatlingSweepHoldUntilTick = -1;
+    }
+
+    public void resetCombatState(SynchedEntityData data) {
+        this.resetGatlingState();
         this.burstRemaining = 0;
         this.burstShotDelay = 0;
         this.targetEntityId = -1;
@@ -177,6 +191,7 @@ public final class MechArmRuntime {
         this.overheated = false;
         this.cooldownTicks = 0;
         this.meleeCooldownTicks = 0;
+        this.gatlingSweepHoldTicks = 0;
         data.set(this.heatAcc, 0.0F);
         data.set(this.overheatedAcc, false);
         this.resetCombatState(data);

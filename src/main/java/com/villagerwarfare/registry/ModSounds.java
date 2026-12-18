@@ -21,6 +21,17 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> HEAVY_MECH_CHAINFIST_REV =
             registerVariable("entity.heavy_mech.chainfist_rev");
 
+    public static final DeferredHolder<SoundEvent, SoundEvent> MECH_GATLING_SPINUP =
+            registerVariable("entity.mech.gatling_spinup");
+    public static final DeferredHolder<SoundEvent, SoundEvent> MECH_GATLING_SPIN_HOLD =
+            registerVariable("entity.mech.gatling_spin_hold");
+    public static final DeferredHolder<SoundEvent, SoundEvent> MECH_GATLING_IGNITION =
+            registerVariable("entity.mech.gatling_ignition");
+    public static final DeferredHolder<SoundEvent, SoundEvent> MECH_GATLING_FIRE =
+            registerVariable("entity.mech.gatling_fire");
+    public static final DeferredHolder<SoundEvent, SoundEvent> MECH_GATLING_SPINDOWN =
+            registerVariable("entity.mech.gatling_spindown");
+
     private static DeferredHolder<SoundEvent, SoundEvent> registerVariable(String name) {
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(VillagerWarfareMod.id(name)));
     }

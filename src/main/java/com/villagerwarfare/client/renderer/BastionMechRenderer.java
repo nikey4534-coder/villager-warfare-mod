@@ -9,7 +9,7 @@ import software.bernie.geckolib.renderer.layer.AutoGlowingGeoLayer;
 public class BastionMechRenderer extends GeoEntityRenderer<BastionMechEntity> {
     public BastionMechRenderer(EntityRendererProvider.Context context) {
         super(context, new BastionMechModel());
-        this.shadowRadius = 1.25F;
+        this.shadowRadius = 1.55F;
         this.addRenderLayer(new AutoGlowingGeoLayer<>(this));
     }
 }

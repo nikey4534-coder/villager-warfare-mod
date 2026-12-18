@@ -561,73 +561,75 @@ public final class ClientDebrisManager {
         Vec3 fwd = Vec3.directionFromRotation(0.0F, bodyYawDeg).normalize();
         Vec3 right = horizontalRight(fwd);
         Vec3 left = right.scale(-1.0D);
-        Vec3 blastCore = base.add(0.0D, 1.95D, 0.0D);
+        Vec3 blastCore = base.add(0.0D, 2.70D, 0.0D);
 
         // 1. Massive fortress glacis chest armor & glowing rear exhaust radiator grates
         Vec3[] chestPlates = {
-                base.add(0.0D, 2.50D, 0.0D).add(fwd.scale(0.45D)),
-                base.add(0.0D, 2.40D, 0.0D).add(right.scale(0.65D)),
-                base.add(0.0D, 2.40D, 0.0D).add(left.scale(0.65D)),
-                base.add(0.0D, 2.65D, 0.0D).add(fwd.scale(0.10D))
+                base.add(0.0D, 3.35D, 0.0D).add(fwd.scale(0.65D)),
+                base.add(0.0D, 3.20D, 0.0D).add(right.scale(0.90D)),
+                base.add(0.0D, 3.20D, 0.0D).add(left.scale(0.90D)),
+                base.add(0.0D, 3.60D, 0.0D).add(fwd.scale(0.15D))
         };
         int[] plateCols = {COL_ARMOR_SLATE, COL_OLIVE, COL_OLIVE_DARK, COL_GUNMETAL};
         for (int i = 0; i < chestPlates.length; i++) {
             Vec3 p = chestPlates[i];
             addPiece(new DebrisPiece(p, radialBurst(p, blastCore, rng, 0.46D, 0.56D), -bodyYawDeg, 0,
                     randSpin(rng, 12), randSpin(rng, 12), randSpin(rng, 12),
-                    0.96F, 0.72F, 0.54F, plateCols[i], false, true, 112 + rng.nextInt(30)));
+                    1.08F, 0.82F, 0.62F, plateCols[i], false, true, 112 + rng.nextInt(30)));
         }
 
         // Rear glowing orange exhaust radiator slats
         for (int s : new int[]{-1, 1}) {
-            Vec3 exhaustPos = base.add(0.0D, 2.25D, 0.0D).add(fwd.scale(-0.78D)).add(right.scale(s * 0.34D));
+            Vec3 exhaustPos = base.add(0.0D, 2.75D, 0.0D).add(fwd.scale(-1.15D)).add(right.scale(s * 0.45D));
             addPiece(new DebrisPiece(exhaustPos, radialBurst(exhaustPos, blastCore, rng, 0.44D, 0.58D), -bodyYawDeg, 0,
                     randSpin(rng, 22), randSpin(rng, 22), randSpin(rng, 22),
-                    0.40F, 0.46F, 0.20F, COL_GLOW_AMBER, true, true, 96 + rng.nextInt(25)));
+                    0.46F, 0.54F, 0.24F, COL_GLOW_AMBER, true, true, 96 + rng.nextInt(25)));
         }
 
         // 2. Command cupola visor & dorsal gantry core
-        Vec3 headPos = base.add(0.0D, 3.15D, 0.0D).add(fwd.scale(0.18D));
+        Vec3 headPos = base.add(0.0D, 4.15D, 0.0D).add(fwd.scale(0.28D));
         addPiece(new DebrisPiece(headPos, radialBurst(headPos, blastCore, rng, 0.34D, 0.68D), -bodyYawDeg, 0,
                 randSpin(rng, 16), randSpin(rng, 16), randSpin(rng, 16),
-                0.68F, 0.42F, 0.62F, COL_ARMOR_SLATE, false, true, 105 + rng.nextInt(25)));
-        addPiece(new DebrisPiece(headPos.add(fwd.scale(0.20D)), radialBurst(headPos, blastCore, rng, 0.40D, 0.74D), 0, 0,
+                0.78F, 0.50F, 0.72F, COL_ARMOR_SLATE, false, true, 105 + rng.nextInt(25)));
+        addPiece(new DebrisPiece(headPos.add(fwd.scale(0.24D)), radialBurst(headPos, blastCore, rng, 0.40D, 0.74D), 0, 0,
                 randSpin(rng, 24), randSpin(rng, 24), randSpin(rng, 24),
-                0.56F, 0.16F, 0.14F, COL_GLOW_CYAN, true, false, 92 + rng.nextInt(20)));
+                0.66F, 0.18F, 0.16F, COL_GLOW_CYAN, true, false, 92 + rng.nextInt(20)));
 
-        // Dorsal heavy weapon gantry & barrel chunks
-        Vec3 gantryPos = base.add(0.0D, 3.60D, 0.0D).add(fwd.scale(0.15D));
+        // Dorsal heavy weapon gantry & barrel chunks (turret housing crown sits at y=85/16 = 5.31)
+        Vec3 gantryPos = base.add(0.0D, 5.31D, 0.0D).add(fwd.scale(0.05D));
         addPiece(new DebrisPiece(gantryPos, radialBurst(gantryPos, blastCore, rng, 0.42D, 0.62D).add(fwd.scale(0.22D)),
                 -bodyYawDeg, 0, randSpin(rng, 14), randSpin(rng, 14), randSpin(rng, 12),
-                0.58F, 0.48F, 1.35F, COL_GUNMETAL_LIGHT, false, true, 114 + rng.nextInt(28)));
+                0.64F, 0.52F, 1.48F, COL_GUNMETAL_LIGHT, false, true, 114 + rng.nextInt(28)));
 
-        // 3. Twin shoulder housings + dual heavy arms
+        // 3. Twin shoulder housings + dual heavy arms + armored thighs
         for (int side : new int[]{-1, 1}) {
-            Vec3 shPos = base.add(0.0D, 3.12D, 0.0D).add(right.scale(side * 0.90D));
+            Vec3 shPos = base.add(0.0D, 4.00D, 0.0D).add(right.scale(side * 1.16D));
             addPiece(new DebrisPiece(shPos, radialBurst(shPos, blastCore, rng, 0.45D, 0.58D), -bodyYawDeg, 0,
                     randSpin(rng, 16), randSpin(rng, 16), randSpin(rng, 16),
-                    0.66F, 0.56F, 0.72F, COL_OLIVE, false, true, 108 + rng.nextInt(25)));
+                    0.72F, 0.62F, 0.78F, COL_OLIVE, false, true, 108 + rng.nextInt(25)));
 
-            Vec3 armPos = base.add(0.0D, 2.00D, 0.0D).add(right.scale(side * 1.12D));
+            Vec3 armPos = base.add(0.0D, 2.65D, 0.0D).add(right.scale(side * 1.47D));
             addPiece(new DebrisPiece(armPos, radialBurst(armPos, blastCore, rng, 0.40D, 0.44D), -bodyYawDeg, 0,
                     randSpin(rng, 13), randSpin(rng, 13), randSpin(rng, 13),
-                    0.56F, 1.05F, 0.58F, COL_GUNMETAL, false, true, 104 + rng.nextInt(25)));
+                    0.64F, 1.22F, 0.66F, COL_GUNMETAL, false, true, 104 + rng.nextInt(25)));
 
-            Vec3 legPos = base.add(0.0D, 0.75D, 0.0D).add(right.scale(side * 0.55D));
-            addPiece(new DebrisPiece(legPos, radialBurst(legPos, blastCore, rng, 0.34D, 0.36D), -bodyYawDeg, 0,
+            Vec3 thighPos = base.add(0.0D, 1.35D, 0.0D).add(right.scale(side * 0.70D));
+            addPiece(new DebrisPiece(thighPos, radialBurst(thighPos, blastCore, rng, 0.34D, 0.36D), -bodyYawDeg, 0,
                     randSpin(rng, 10), randSpin(rng, 10), randSpin(rng, 10),
-                    0.62F, 0.92F, 0.62F, COL_ARMOR_SLATE, false, false, 110 + rng.nextInt(25)));
+                    0.74F, 0.78F, 0.74F, COL_OLIVE_DARK, false, false, 110 + rng.nextInt(25)));
         }
 
-        // 4. 4 hydraulic anchor outrigger struts + hazard spades
-        for (int sx : new int[]{-1, 1}) {
-            for (int sz : new int[]{-1, 1}) {
-                Vec3 legOut = base.add(right.scale(sx * 0.85D)).add(fwd.scale(sz * 0.65D)).add(0.0D, 0.55D, 0.0D);
-                int col = ((sx + sz) == 0) ? COL_HAZARD_YELLOW : COL_GUNMETAL_DARK;
-                addPiece(new DebrisPiece(legOut, radialBurst(legOut, blastCore, rng, 0.36D, 0.34D), -bodyYawDeg, 0,
-                        randSpin(rng, 12), randSpin(rng, 12), randSpin(rng, 12),
-                        0.44F, 0.32F, 0.66F, col, false, false, 100 + rng.nextInt(25)));
-            }
+        // 4. Massive thickened lower-leg greaves & armored front shin shields
+        for (int side : new int[]{-1, 1}) {
+            Vec3 greavePos = base.add(right.scale(side * 0.72D)).add(0.0D, 0.65D, 0.0D);
+            addPiece(new DebrisPiece(greavePos, radialBurst(greavePos, blastCore, rng, 0.32D, 0.30D), -bodyYawDeg, 0,
+                    randSpin(rng, 9), randSpin(rng, 9), randSpin(rng, 9),
+                    0.96F, 0.84F, 0.96F, COL_ARMOR_SLATE, false, false, 116 + rng.nextInt(25)));
+
+            Vec3 shinPlate = base.add(right.scale(side * 0.72D)).add(fwd.scale(0.45D)).add(0.0D, 0.90D, 0.0D);
+            addPiece(new DebrisPiece(shinPlate, radialBurst(shinPlate, blastCore, rng, 0.38D, 0.36D), -bodyYawDeg, 0,
+                    randSpin(rng, 12), randSpin(rng, 12), randSpin(rng, 12),
+                    0.72F, 0.68F, 0.32F, side > 0 ? COL_HAZARD_YELLOW : COL_GUNMETAL_DARK, false, false, 106 + rng.nextInt(25)));
         }
 
         // Wide ground dust shockwave

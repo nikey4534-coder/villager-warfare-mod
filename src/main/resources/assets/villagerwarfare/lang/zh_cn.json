@@ -238,5 +238,8 @@
   "subtitles.villagerwarfare.entity.heavy_mech.chainfist_bite": "重型链锯拳：啃咬锁定",
   "subtitles.villagerwarfare.entity.heavy_mech.chainfist_saw": "重型链锯拳：持续锯切",
   "subtitles.villagerwarfare.entity.heavy_mech.chainfist_winddown": "重型链锯拳：链齿减速",
-  "subtitles.villagerwarfare.entity.heavy_mech.chainfist_rev": "重型链锯拳：高速空转"
+  "subtitles.villagerwarfare.entity.heavy_mech.chainfist_rev": "重型链锯拳：高速空转",
+  "subtitles.villagerwarfare.entity.mech.gatling_spinup": "加特林：枪管预热",
+  "subtitles.villagerwarfare.entity.mech.gatling_fire": "加特林：高速扫射",
+  "subtitles.villagerwarfare.entity.mech.gatling_spindown": "加特林：枪管停转"
 }

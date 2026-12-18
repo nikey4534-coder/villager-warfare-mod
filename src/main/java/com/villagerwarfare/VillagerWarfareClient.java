@@ -22,6 +22,7 @@ import com.villagerwarfare.client.screen.MechModScreen;
 import com.villagerwarfare.client.screen.WeaponModScreen;
 import com.villagerwarfare.client.sound.ChainfistRevSoundInstance;
 import com.villagerwarfare.client.sound.ChainfistSawSoundInstance;
+import com.villagerwarfare.client.sound.MechGatlingSoundController;
 import com.villagerwarfare.client.tooltip.UnitTagTooltipHandler;
 import com.villagerwarfare.item.AssaultRifleItem;
 import com.villagerwarfare.network.S2CArtilleryBeaconPayload;
@@ -55,12 +56,15 @@ public final class VillagerWarfareClient {
         modEventBus.addListener(VillagerWarfareClient::onRegisterParticles);
         modEventBus.addListener(VillagerWarfareClient::onRegisterMenuScreens);
         modEventBus.addListener(ClientInputHandler::onRegisterKeyMappings);
+        modEventBus.addListener(MechGatlingSoundController::onSoundEngineLoad);
 
         S2CTracerPayload.setClientHandler(ClientTracerManager::handleTracerPayload);
         NeoForge.EVENT_BUS.addListener(ClientTracerManager::onClientTick);
         NeoForge.EVENT_BUS.addListener(ClientTracerManager::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(ChainfistRevSoundInstance::onClientTick);
         NeoForge.EVENT_BUS.addListener(ChainfistSawSoundInstance::onClientTick);
+        NeoForge.EVENT_BUS.addListener(MechGatlingSoundController::onClientTick);
+        NeoForge.EVENT_BUS.addListener(MechGatlingSoundController::onPlaySoundSource);
 
         S2CMachineDestructionPayload.setClientHandler(ClientDebrisManager::handleDestruction);
         NeoForge.EVENT_BUS.addListener(ClientDebrisManager::onClientTick);

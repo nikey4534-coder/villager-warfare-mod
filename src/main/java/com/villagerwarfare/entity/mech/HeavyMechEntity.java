@@ -230,6 +230,11 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
         return MELEE_STATS;
     }
 
+    @Override
+    protected float getChassisMoveTurnSpeedDeg() {
+        return 16.0F;
+    }
+
     public static AttributeSupplier.Builder createAttributes() {
         return AbstractModularMechEntity.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 240.0D)
@@ -920,7 +925,8 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             LivingEntity target = this.mech.getTarget();
             return (target != null && target.isAlive() && !target.isSpectator())
                     || this.mech.isMissileLaunchingPhase()
-                    || this.mech.isChainfistFinishingSwing();
+                    || this.mech.isChainfistFinishingSwing()
+                    || this.mech.isAnyGatlingSweepingHot();
         }
 
         @Override
@@ -972,35 +978,55 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
 
             LivingEntity primaryTarget = this.mech.getTarget();
             boolean hasPrimary = primaryTarget != null && primaryTarget.isAlive() && !primaryTarget.isSpectator();
-
-            if (hasPrimary) {
-                CombatFacingGuard.turnBodyTowardTarget(this.mech, primaryTarget, 16.0F, 24.0F);
-                this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
-            } else if (this.mech.isMissileLaunchingPhase()) {
-                LivingEntity nextFocus = this.resolveSalvoFocusTarget(serverLevel);
-                if (nextFocus != null) {
-                    CombatFacingGuard.turnBodyTowardTarget(this.mech, nextFocus, 16.0F, 24.0F);
-                    this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
+            if (!hasPrimary && this.mech.isAnyGatlingSweepingHot()) {
+                LivingEntity swept = this.mech.findImmediateSweepTarget(serverLevel, null);
+                if (swept != null) {
+                    this.mech.setTarget(swept);
+                    primaryTarget = swept;
+                    hasPrimary = true;
                 }
-            } else if (this.mech.isChainfistFinishingSwing()) {
-                this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
-            } else {
-                this.mech.clearCombatBodyLock();
             }
 
-            // 1. Independent Dual-Arm Melee Dispatch (enabled whenever at least one arm is non-ranged)
-            this.mech.tickDualMeleeArms(serverLevel, hasPrimary ? primaryTarget : null, this.meleeState);
-
-            // 2. Shoulder Missile Salvo Lockout (if missile pod is mid-salvo)
+            // 1. Shoulder Missile Salvo Lockout (if missile pod is mid-salvo)
             if (this.mech.isMissileLaunchingPhase()) {
+                this.mech.getNavigation().stop();
+                LivingEntity focus = hasPrimary ? primaryTarget : this.resolveSalvoFocusTarget(serverLevel);
+                if (focus != null) {
+                    CombatFacingGuard.turnBodyTowardTarget(this.mech, focus, 16.0F, 24.0F);
+                    this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
+                } else {
+                    this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
+                }
+                this.mech.tickDualMeleeArms(serverLevel, hasPrimary ? primaryTarget : null, this.meleeState);
                 this.mech.rightArm.resetCombatState(this.mech.entityData);
                 this.mech.leftArm.resetCombatState(this.mech.entityData);
-                this.mech.getNavigation().stop();
                 this.tickMissileLifecycle(serverLevel, this.mech.getMissilePhase());
                 return;
             }
 
-            // 3. Shoulder Ordnance Selection & Execution
+            // 2. Adaptive Movement Strategy BEFORE body rotation so ForwardOnlyMechMoveControl owns path steering
+            if (hasPrimary) {
+                this.updateMovementStance(primaryTarget);
+                if (this.mech.isActivelySteeringAlongPath()) {
+                    this.mech.clearCombatBodyLock();
+                    this.mech.getLookControl().setLookAt(primaryTarget, 24.0F, 24.0F);
+                } else {
+                    CombatFacingGuard.turnBodyTowardTarget(this.mech, primaryTarget, 16.0F, 24.0F);
+                    this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
+                }
+            } else {
+                this.mech.getNavigation().stop();
+                if (this.mech.isChainfistFinishingSwing()) {
+                    this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
+                } else {
+                    this.mech.clearCombatBodyLock();
+                }
+            }
+
+            // 3. Independent Dual-Arm Melee Dispatch (enabled whenever at least one arm is non-ranged)
+            this.mech.tickDualMeleeArms(serverLevel, hasPrimary ? primaryTarget : null, this.meleeState);
+
+            // 4. Shoulder Ordnance Selection & Execution
             MechWeaponKind shoulderKind = this.mech.getShoulderWeapon();
             if (shoulderKind == MechWeaponKind.SHOULDER_MISSILE_POD) {
                 if (this.mech.isMissileReady() && sh.missileScanCooldown <= 0) {
@@ -1020,18 +1046,9 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             }
 
             if (!hasPrimary) {
-                this.mech.getNavigation().stop();
-                if (!this.mech.getRightArmWeapon().isMeleeArmWeapon()) {
-                    this.mech.rightArm.resetCombatState(this.mech.entityData);
-                }
-                if (!this.mech.getLeftArmWeapon().isMeleeArmWeapon()) {
-                    this.mech.leftArm.resetCombatState(this.mech.entityData);
-                }
+                this.mech.relaxRangedArmsWithoutPrimary();
                 return;
             }
-
-            // 4. Adaptive Movement Strategy based on equipped arms & melee capability
-            this.updateMovementStance(primaryTarget);
 
             // 5. Dual-Arm Independent Multi-Target Fire Control
             this.mech.tickDualRangedArms(serverLevel, primaryTarget, false, 55.0D);

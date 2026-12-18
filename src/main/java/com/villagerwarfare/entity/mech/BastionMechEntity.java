@@ -75,7 +75,7 @@ import software.bernie.geckolib.util.GeckoLibUtil;
  * Bastion Heavy Mech ([重] 堡垒重装机甲):
  * Heavy firepower anchor & mobile siege platform with 5 modular slots
  * (Right Arm, Left Arm, Left Shoulder, Right Shoulder, Dorsal Back Deploy Slot).
- * Uses Anchor/Deploy mode to lock down with hydraulic outriggers, expand firing arcs,
+ * Uses Anchor/Deploy mode to brace its heavy armored legs, expand firing arcs,
  * buff shoulder range/cooldown, and deploy its exclusive dorsal heavy weapon.
  * Balanced by slow mobility/turn rate, deploy transition windows, and a 1.5x rear ±60° exhaust weakpoint.
  */
@@ -336,6 +336,16 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
     @Override
     protected MechMeleeStats getMeleeStats() {
         return MELEE_STATS;
+    }
+
+    @Override
+    protected float getChassisMoveTurnSpeedDeg() {
+        return this.getDeployState() == DEPLOY_STOWED ? 10.0F : 0.0F;
+    }
+
+    @Override
+    protected boolean canChassisMoveForward() {
+        return super.canChassisMoveForward() && this.getDeployState() == DEPLOY_STOWED;
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -665,7 +675,7 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
         Vec3 right = this.getHorizontalRight(fwd);
         for (int sx : new int[]{-1, 1}) {
             for (int sz : new int[]{-1, 1}) {
-                Vec3 foot = this.position().add(right.scale(sx * 1.12D)).add(fwd.scale(sz * 0.88D)).add(0.0D, 0.15D, 0.0D);
+                Vec3 foot = this.position().add(right.scale(sx * 0.70D)).add(fwd.scale(sz * 0.45D)).add(0.0D, 0.15D, 0.0D);
                 serverLevel.sendParticles(ModParticles.VOXEL_DEBRIS.get(), foot.x, foot.y, foot.z, 4, 0.16D, 0.08D, 0.16D, 0.12D);
                 serverLevel.sendParticles(ModParticles.VOXEL_SMOKE.get(), foot.x, foot.y, foot.z, 3, 0.14D, 0.08D, 0.14D, 0.04D);
             }
@@ -715,7 +725,7 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
                         amount *= 1.5F;
                         this.recentRearWeakpointHitsTicks = 55;
                         if (this.level() instanceof ServerLevel serverLevel) {
-                            Vec3 vent = this.position().add(back.scale(0.88D)).add(0.0D, 2.0D, 0.0D);
+                            Vec3 vent = this.position().add(back.scale(1.22D)).add(0.0D, 2.75D, 0.0D);
                             serverLevel.sendParticles(ParticleTypes.CRIT, vent.x, vent.y, vent.z, 6, 0.22D, 0.22D, 0.22D, 0.16D);
                             serverLevel.sendParticles(ParticleTypes.FLAME, vent.x, vent.y, vent.z, 4, 0.16D, 0.16D, 0.16D, 0.06D);
                             serverLevel.playSound(null, vent.x, vent.y, vent.z,
@@ -796,12 +806,12 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
             if (this.leftShoulder.isMissileLaunching(this.entityData, this.getLeftShoulderWeapon())) {
                 int fullCd = this.isAnchored() ? Math.round(MISSILE_COOLDOWN_TICKS * 0.80F) : MISSILE_COOLDOWN_TICKS;
                 this.leftShoulder.beginStowing(serverLevel, this, this.entityData,
-                        this.entityData.get(DATA_LS_MISSILE_PHASE) == MISSILE_PHASE_FIRING ? fullCd : 0, 3.0D);
+                        this.entityData.get(DATA_LS_MISSILE_PHASE) == MISSILE_PHASE_FIRING ? fullCd : 0, 4.0D);
             }
             if (this.rightShoulder.isMissileLaunching(this.entityData, this.getRightShoulderWeapon())) {
                 int fullCd = this.isAnchored() ? Math.round(MISSILE_COOLDOWN_TICKS * 0.80F) : MISSILE_COOLDOWN_TICKS;
                 this.rightShoulder.beginStowing(serverLevel, this, this.entityData,
-                        this.entityData.get(DATA_RS_MISSILE_PHASE) == MISSILE_PHASE_FIRING ? fullCd : 0, 3.0D);
+                        this.entityData.get(DATA_RS_MISSILE_PHASE) == MISSILE_PHASE_FIRING ? fullCd : 0, 4.0D);
             }
             this.cancelPendingBeaconIfUnlaunched(serverLevel);
         }
@@ -863,8 +873,8 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
         this.tickArmThermal(serverLevel, this.rightArm, this.getRightArmWeapon());
         this.tickArmThermal(serverLevel, this.leftArm, this.getLeftArmWeapon());
 
-        this.leftShoulder.tickMissileCoolingAndStow(serverLevel, this, this.entityData, this.getLeftShoulderWeapon(), 3.0D);
-        this.rightShoulder.tickMissileCoolingAndStow(serverLevel, this, this.entityData, this.getRightShoulderWeapon(), 3.0D);
+        this.leftShoulder.tickMissileCoolingAndStow(serverLevel, this, this.entityData, this.getLeftShoulderWeapon(), 4.0D);
+        this.rightShoulder.tickMissileCoolingAndStow(serverLevel, this, this.entityData, this.getRightShoulderWeapon(), 4.0D);
         this.tickServerShieldField(serverLevel, hasLivingTarget);
 
         if (!this.isUnderModification() && !hasLivingTarget) {
@@ -916,21 +926,21 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
         Vec3 fwd = this.getHorizontalForward();
         Vec3 right = this.getHorizontalRight(fwd);
         double drop = this.getDeployProgress() * DEPLOY_PELVIS_DROP_BLOCKS;
-        // bastion_mech.geo.json: right (-17.5, 30.0, -6.0) / left (+17.5, 30.0, -6.0)
+        // bastion_mech.geo.json: right (-23.5, 43.5, -7.5) / left (+23.5, 43.5, -7.5)
         return new Vec3(this.getX(), this.getY(), this.getZ())
-                .add(right.scale(arm.sideSign * 1.09375D))
-                .add(0.0D, 1.875D - drop, 0.0D)
-                .add(fwd.scale(0.375D));
+                .add(right.scale(arm.sideSign * 1.46875D))
+                .add(0.0D, 2.71875D - drop, 0.0D)
+                .add(fwd.scale(0.46875D));
     }
 
     public Vec3 getShoulderMissilePivotPos(MechShoulderRuntime sh) {
         Vec3 fwd = this.getHorizontalForward();
         Vec3 right = this.getHorizontalRight(fwd);
         double drop = this.getDeployProgress() * DEPLOY_PELVIS_DROP_BLOCKS;
-        // bastion_mech.geo.json: (±14.0, 49.5, +0.5)
+        // bastion_mech.geo.json: (±18.0, 67.5, +0.5)
         return new Vec3(this.getX(), this.getY(), this.getZ())
-                .add(right.scale(sh.sideSign * 0.875D))
-                .add(0.0D, 3.09375D - drop, 0.0D)
+                .add(right.scale(sh.sideSign * 1.125D))
+                .add(0.0D, 4.21875D - drop, 0.0D)
                 .add(fwd.scale(-0.03125D));
     }
 
@@ -938,10 +948,10 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
         Vec3 fwd = this.getHorizontalForward();
         Vec3 right = this.getHorizontalRight(fwd);
         double drop = this.getDeployProgress() * DEPLOY_PELVIS_DROP_BLOCKS;
-        // bastion_mech.geo.json: howitzer (±14.0, 50.0, -0.5), anti-materiel (±14.0, 50.2, -0.5)
-        double yBase = weapon == MechWeaponKind.SHOULDER_ANTI_MATERIEL ? 3.1375D : 3.125D;
+        // bastion_mech.geo.json: howitzer (±18.0, 68.0, -0.5), anti-materiel (±18.0, 68.2, -0.5)
+        double yBase = weapon == MechWeaponKind.SHOULDER_ANTI_MATERIEL ? 4.2625D : 4.25D;
         return new Vec3(this.getX(), this.getY(), this.getZ())
-                .add(right.scale(sh.sideSign * 0.875D))
+                .add(right.scale(sh.sideSign * 1.125D))
                 .add(0.0D, yBase - drop, 0.0D)
                 .add(fwd.scale(0.03125D));
     }
@@ -958,8 +968,8 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
         double iy = Mth.lerp(partialTick, this.yOld, this.getY());
         double iz = Mth.lerp(partialTick, this.zOld, this.getZ());
         Vec3 fwd = Vec3.directionFromRotation(0.0F, yawDeg).normalize();
-        // bastion_mech.geo.json: back_weapon_turret (0.0, 56.0, -1.0)
-        return new Vec3(ix, iy, iz).add(0.0D, 3.50D - drop, 0.0D).add(fwd.scale(0.0625D));
+        // bastion_mech.geo.json: back_weapon_turret (0.0, 79.0, +11.0) — dorsal pedestal on the backpack
+        return new Vec3(ix, iy, iz).add(0.0D, 4.9375D - drop, 0.0D).add(fwd.scale(-0.6875D));
     }
 
     public Vec3 getBackAimDirection() {
@@ -1126,7 +1136,7 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
         );
         level.playSound(null, beaconPos.x, beaconPos.y + 0.5D, beaconPos.z,
                 SoundEvents.BEACON_POWER_SELECT, SoundSource.HOSTILE, 1.4F, 1.25F);
-        level.playSound(null, this.getX(), this.getY() + 3.4D, this.getZ(),
+        level.playSound(null, this.getX(), this.getY() + 4.4D, this.getZ(),
                 SoundEvents.BEACON_ACTIVATE, SoundSource.HOSTILE, 1.1F, 1.45F);
     }
 
@@ -1399,7 +1409,8 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
 
         @Override
         public boolean canContinueToUse() {
-            return this.canUse();
+            return this.canUse()
+                    || (!this.mech.isUnderModification() && this.mech.isAnyGatlingSweepingHot());
         }
 
         @Override
@@ -1434,11 +1445,30 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
 
             LivingEntity primary = this.mech.getTarget();
             boolean hasPrimary = primary != null && primary.isAlive() && !primary.isSpectator();
+            if (!hasPrimary && this.mech.isAnyGatlingSweepingHot()) {
+                LivingEntity swept = this.mech.findImmediateSweepTarget(level, null);
+                if (swept != null) {
+                    this.mech.setTarget(swept);
+                    primary = swept;
+                    hasPrimary = true;
+                }
+            }
+
+            this.tickDeployPolicy(level, primary, hasPrimary);
             byte deployState = this.mech.getDeployState();
             boolean anchored = deployState == DEPLOY_ANCHORED;
             boolean inTransition = deployState == DEPLOY_DEPLOYING || deployState == DEPLOY_UNDEPLOYING;
 
             if (hasPrimary) {
+                this.updateMovementStance(primary, deployState);
+            } else {
+                this.mech.getNavigation().stop();
+            }
+
+            if (hasPrimary && this.mech.isActivelySteeringAlongPath()) {
+                this.mech.clearCombatBodyLock();
+                this.mech.getLookControl().setLookAt(primary, 20.0F, 20.0F);
+            } else if (hasPrimary) {
                 double distSqr = this.mech.distanceToSqr(primary);
                 float turnSpeed = inTransition ? 3.0F
                         : (anchored ? (distSqr <= 64.0D ? 6.0F : 4.0F) : (distSqr <= 64.0D ? 12.0F : 8.0F));
@@ -1450,16 +1480,12 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
                 this.mech.clearCombatBodyLock();
             }
 
-            this.tickDeployPolicy(level, primary, hasPrimary);
             this.mech.tickDualMeleeArms(level, hasPrimary ? primary : null, this.meleeState);
 
             if (hasPrimary) {
-                this.updateMovementStance(primary, deployState);
                 this.mech.tickDualRangedArms(level, primary, anchored, anchored ? 110.0D : 55.0D);
             } else {
-                this.mech.getNavigation().stop();
-                this.mech.rightArm.resetCombatState(this.mech.entityData);
-                this.mech.leftArm.resetCombatState(this.mech.entityData);
+                this.mech.relaxRangedArmsWithoutPrimary();
             }
 
             this.tickShoulderSlot(level, this.mech.leftShoulder, this.mech.getLeftShoulderWeapon(), primary, anchored);
@@ -1795,7 +1821,7 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
             sh.missilePhaseTimer = MISSILE_OPEN_TICKS;
             this.mech.globalMissileStaggerCooldown = MISSILE_STAGGER_TICKS;
             this.mech.entityData.set(sh.missilePhaseAcc, MISSILE_PHASE_OPENING);
-            level.playSound(null, this.mech.getX(), this.mech.getY() + 3.0D, this.mech.getZ(),
+            level.playSound(null, this.mech.getX(), this.mech.getY() + 4.0D, this.mech.getZ(),
                     SoundEvents.IRON_DOOR_OPEN, SoundSource.HOSTILE, 1.0F, 0.75F);
         }
 
@@ -1807,7 +1833,7 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
                     if (--sh.missilePhaseTimer <= 0) {
                         this.mech.entityData.set(sh.missilePhaseAcc, MISSILE_PHASE_ELEVATING);
                         sh.missilePhaseTimer = MISSILE_ELEVATE_TICKS;
-                        level.playSound(null, this.mech.getX(), this.mech.getY() + 3.0D, this.mech.getZ(),
+                        level.playSound(null, this.mech.getX(), this.mech.getY() + 4.0D, this.mech.getZ(),
                                 SoundEvents.PISTON_EXTEND, SoundSource.HOSTILE, 0.9F, 1.15F);
                     }
                 }
@@ -1823,13 +1849,13 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
                         return;
                     }
                     if (sh.salvoRemaining <= 0) {
-                        sh.beginStowing(level, this.mech, this.mech.entityData, fullCd, 3.0D);
+                        sh.beginStowing(level, this.mech, this.mech.entityData, fullCd, 4.0D);
                         return;
                     }
                     LivingEntity tgt = this.resolveSalvoTarget(level, sh, anchored);
                     if (tgt == null) {
                         sh.salvoRemaining = 0;
-                        sh.beginStowing(level, this.mech, this.mech.entityData, sh.salvoFiredCount > 0 ? fullCd : 0, 3.0D);
+                        sh.beginStowing(level, this.mech, this.mech.entityData, sh.salvoFiredCount > 0 ? fullCd : 0, 4.0D);
                         return;
                     }
                     if (sh.salvoFiredCount == 0) {
@@ -1842,10 +1868,10 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
                     sh.salvoRemaining--;
                     sh.salvoDelay = MISSILE_INTERVAL_TICKS;
                     if (sh.salvoRemaining <= 0) {
-                        sh.beginStowing(level, this.mech, this.mech.entityData, fullCd, 3.0D);
+                        sh.beginStowing(level, this.mech, this.mech.entityData, fullCd, 4.0D);
                     }
                 }
-                default -> sh.beginStowing(level, this.mech, this.mech.entityData, sh.salvoFiredCount > 0 ? fullCd : 0, 3.0D);
+                default -> sh.beginStowing(level, this.mech, this.mech.entityData, sh.salvoFiredCount > 0 ? fullCd : 0, 4.0D);
             }
         }
 
@@ -1930,7 +1956,9 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
                 this.mech.relaxBackGimbal();
                 return;
             }
-            boolean aligned = this.aimBackWeaponToward(target.getBoundingBox().getCenter(), -42.0F, 32.0F, 8.0F, 7.0F);
+            // +15° depression ceiling: the dorsal barrel now runs over the head crown, so a deeper
+            // muzzle-down angle would visibly cut through the chassis' own head armor.
+            boolean aligned = this.aimBackWeaponToward(target.getBoundingBox().getCenter(), -42.0F, 15.0F, 8.0F, 7.0F);
             if (aligned && this.railgunCooldown <= 0) {
                 this.railgunTargetId = target.getId();
                 this.railgunChargeTimer = 1;
