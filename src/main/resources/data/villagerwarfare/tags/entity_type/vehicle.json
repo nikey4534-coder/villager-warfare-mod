@@ -1,4 +1,6 @@
 {
   "replace": false,
-  "values": []
+  "values": [
+    "villagerwarfare:main_battle_tank"
+  ]
 }

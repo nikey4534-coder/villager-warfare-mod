@@ -64,11 +64,27 @@ public final class CustomExplosion {
             int excludedRootId,
             @Nullable WeaponDamageProfile damageProfile
     ) {
+        explode(level, directSource, owner, center, radius, maxDamage, knockbackStrength, damageTypeKey, excludedRootId, damageProfile, true);
+    }
+
+    public static void explode(
+            ServerLevel level,
+            @Nullable Entity directSource,
+            @Nullable Entity owner,
+            Vec3 center,
+            float radius,
+            float maxDamage,
+            float knockbackStrength,
+            ResourceKey<DamageType> damageTypeKey,
+            int excludedRootId,
+            @Nullable WeaponDamageProfile damageProfile,
+            boolean allowBlockDamage
+    ) {
         if (radius <= 0.0F) {
             return;
         }
 
-        if (ModServerConfig.EXPLOSION_BLOCK_DAMAGE.get()) {
+        if (allowBlockDamage && ModServerConfig.EXPLOSION_BLOCK_DAMAGE.get()) {
             level.explode(directSource, center.x, center.y, center.z, radius * 0.75F, Level.ExplosionInteraction.MOB);
         } else {
             level.playSound(

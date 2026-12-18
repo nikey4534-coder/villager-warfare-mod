@@ -134,6 +134,11 @@ public final class ModItems {
             () -> new DeferredSpawnEggItem(ModEntities.BASTION_MECH, 0xFFFFFF, 0xFFFFFF, new Item.Properties())
     );
 
+    public static final DeferredItem<DeferredSpawnEggItem> MAIN_BATTLE_TANK_SPAWN_EGG = ITEMS.register(
+            "main_battle_tank_spawn_egg",
+            () -> new DeferredSpawnEggItem(ModEntities.MAIN_BATTLE_TANK, 0xFFFFFF, 0xFFFFFF, new Item.Properties())
+    );
+
     public static final DeferredItem<MechWeaponItem> MECH_ARM_GATLING = ITEMS.register(
             "mech_arm_gatling",
             () -> new MechWeaponItem(

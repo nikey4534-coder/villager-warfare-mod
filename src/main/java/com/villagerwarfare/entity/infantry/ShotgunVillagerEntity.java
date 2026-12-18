@@ -1,6 +1,7 @@
 package com.villagerwarfare.entity.infantry;
 
 import com.villagerwarfare.ai.FactionNearestTargetGoal;
+import com.villagerwarfare.ai.SquadCommandGoal;
 import com.villagerwarfare.combat.CombatFacingGuard;
 import com.villagerwarfare.combat.RaycastHelper;
 import com.villagerwarfare.entity.projectile.ShellStats;
@@ -42,9 +43,12 @@ public class ShotgunVillagerEntity extends AbstractInfantryEntity {
     private static final RawAnimation FIRE_PUMP_ANIM = RawAnimation.begin().thenPlay("animation.shotgun_villager.fire_pump");
 
     private static final int PELLET_COUNT = 7;
-    private static final int FIRE_COOLDOWN_TICKS = 26;
+    private static final int FIRE_COOLDOWN_TICKS = 52;
+    private static final int FIRE_COOLDOWN_JITTER_TICKS = 11;
+    private static final int AIM_STARTUP_TICKS = 8;
 
     private int pumpSoundDelay = -1;
+    private int nextFireTick = 0;
 
     public ShotgunVillagerEntity(EntityType<? extends ShotgunVillagerEntity> entityType, Level level) {
         super(entityType, level);
@@ -66,9 +70,15 @@ public class ShotgunVillagerEntity extends AbstractInfantryEntity {
     }
 
     @Override
+    public float getFormationForwardOffset() {
+        return -1.8F;
+    }
+
+    @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(2, new ShotgunCombatGoal(this, 1.12D, 15.0F, 5.5F));
+        this.goalSelector.addGoal(3, new SquadCommandGoal(this));
         this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 0.85D));
         this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 8.0F));
         this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
@@ -142,7 +152,19 @@ public class ShotgunVillagerEntity extends AbstractInfantryEntity {
 
         this.triggerAnim("action_controller", "fire_pump");
         this.pumpSoundDelay = 8;
+        this.nextFireTick = this.tickCount + FIRE_COOLDOWN_TICKS + this.random.nextInt(FIRE_COOLDOWN_JITTER_TICKS);
         return true;
+    }
+
+    private boolean isShotReady() {
+        return this.tickCount >= this.nextFireTick;
+    }
+
+    private void ensureMinFireDelay(int delayTicks) {
+        int earliest = this.tickCount + delayTicks;
+        if (this.nextFireTick < earliest) {
+            this.nextFireTick = earliest;
+        }
     }
 
     public boolean isAiming() {
@@ -174,7 +196,6 @@ public class ShotgunVillagerEntity extends AbstractInfantryEntity {
         private final double moveSpeed;
         private final float engageRangeSqr;
         private final float minRangeSqr;
-        private int attackCooldown = 0;
         private int strafeTicks = 0;
         private boolean strafeLeft = false;
 
@@ -195,7 +216,7 @@ public class ShotgunVillagerEntity extends AbstractInfantryEntity {
         @Override
         public void start() {
             this.mob.setAiming(true);
-            this.attackCooldown = 8;
+            this.mob.ensureMinFireDelay(AIM_STARTUP_TICKS);
         }
 
         @Override
@@ -241,13 +262,8 @@ public class ShotgunVillagerEntity extends AbstractInfantryEntity {
                 this.mob.getMoveControl().strafe(forward, sideways);
             }
 
-            if (this.attackCooldown > 0) {
-                this.attackCooldown--;
-            }
-
-            if (canSee && facingTarget && distSqr <= this.engageRangeSqr * 1.35D && this.attackCooldown <= 0
-                    && this.mob.fireShotgunAt(target)) {
-                this.attackCooldown = FIRE_COOLDOWN_TICKS + this.mob.getRandom().nextInt(6);
+            if (canSee && facingTarget && distSqr <= this.engageRangeSqr * 1.35D && this.mob.isShotReady()) {
+                this.mob.fireShotgunAt(target);
             }
         }
     }

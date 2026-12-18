@@ -1,5 +1,6 @@
 package com.villagerwarfare.combat;
 
+import com.villagerwarfare.campaign.CampaignMissionManager;
 import com.villagerwarfare.config.ModServerConfig;
 import com.villagerwarfare.entity.common.IFactionUnit;
 import com.villagerwarfare.entity.projectile.ShellStats;
@@ -241,6 +242,9 @@ public final class RaycastHelper {
                         break;
                     }
                 } else {
+                    if (hit.kind() == HitKind.BLOCK && hit.blockHit() != null) {
+                        CampaignMissionManager.onHitscanBlockHit(level, shooter, hit.blockHit().getBlockPos());
+                    }
                     break;
                 }
             }

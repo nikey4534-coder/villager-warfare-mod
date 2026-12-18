@@ -2,7 +2,12 @@ package com.villagerwarfare.entity.infantry;
 
 import com.villagerwarfare.entity.common.Faction;
 import com.villagerwarfare.entity.common.IFactionUnit;
+import com.villagerwarfare.entity.common.SquadOrderMode;
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -12,6 +17,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.level.Level;
+import org.jetbrains.annotations.Nullable;
 import software.bernie.geckolib.animatable.GeoEntity;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.util.GeckoLibUtil;
@@ -26,7 +32,16 @@ public abstract class AbstractInfantryEntity extends PathfinderMob implements Ge
     protected static final EntityDataAccessor<Integer> DATA_FACTION =
             SynchedEntityData.defineId(AbstractInfantryEntity.class, EntityDataSerializers.INT);
 
+    private static final String TAG_COMMANDER_UUID = "CommanderUuid";
+    private static final String TAG_SQUAD_ORDER_MODE = "SquadOrderMode";
+    private static final String TAG_SQUAD_ORDER_POS = "SquadOrderPos";
+
     private final AnimatableInstanceCache animCache = GeckoLibUtil.createInstanceCache(this);
+    @Nullable
+    private UUID commanderUuid;
+    private SquadOrderMode squadOrderMode = SquadOrderMode.NONE;
+    @Nullable
+    private BlockPos squadOrderPos;
 
     protected AbstractInfantryEntity(EntityType<? extends AbstractInfantryEntity> entityType, Level level) {
         super(entityType, level);
@@ -49,6 +64,47 @@ public abstract class AbstractInfantryEntity extends PathfinderMob implements Ge
     public void setFaction(Faction faction) {
         this.entityData.set(DATA_FACTION, faction.id());
         this.setTarget(null);
+    }
+
+    public void assignCommander(@Nullable UUID commanderUuid) {
+        this.commanderUuid = commanderUuid;
+    }
+
+    @Nullable
+    public UUID getCommanderUuid() {
+        return this.commanderUuid;
+    }
+
+    public void setSquadFollow() {
+        this.squadOrderMode = SquadOrderMode.FOLLOW;
+        this.squadOrderPos = null;
+    }
+
+    public void setSquadMoveTo(BlockPos targetPos) {
+        if (targetPos == null) {
+            this.clearSquadOrder();
+            return;
+        }
+        this.squadOrderPos = targetPos.immutable();
+        this.squadOrderMode = SquadOrderMode.MOVE_TO;
+    }
+
+    public void clearSquadOrder() {
+        this.squadOrderMode = SquadOrderMode.NONE;
+        this.squadOrderPos = null;
+    }
+
+    public SquadOrderMode getSquadOrderMode() {
+        return this.squadOrderMode;
+    }
+
+    @Nullable
+    public BlockPos getSquadOrderPos() {
+        return this.squadOrderPos;
+    }
+
+    public float getFormationForwardOffset() {
+        return 0.0F;
     }
 
     @Override
@@ -75,6 +131,15 @@ public abstract class AbstractInfantryEntity extends PathfinderMob implements Ge
     public void addAdditionalSaveData(CompoundTag compound) {
         super.addAdditionalSaveData(compound);
         compound.putInt("Faction", this.getFaction().id());
+        if (this.commanderUuid != null) {
+            compound.putUUID(TAG_COMMANDER_UUID, this.commanderUuid);
+        }
+        if (this.squadOrderMode != SquadOrderMode.NONE) {
+            compound.putString(TAG_SQUAD_ORDER_MODE, this.squadOrderMode.name());
+        }
+        if (this.squadOrderPos != null) {
+            compound.put(TAG_SQUAD_ORDER_POS, NbtUtils.writeBlockPos(this.squadOrderPos));
+        }
     }
 
     @Override
@@ -84,6 +149,19 @@ public abstract class AbstractInfantryEntity extends PathfinderMob implements Ge
             int id = compound.getInt("Faction");
             Faction[] values = Faction.values();
             this.setFaction(id >= 0 && id < values.length ? values[id] : Faction.EMERALD);
+        }
+        this.commanderUuid = compound.hasUUID(TAG_COMMANDER_UUID) ? compound.getUUID(TAG_COMMANDER_UUID) : null;
+        this.squadOrderMode = SquadOrderMode.NONE;
+        if (compound.contains(TAG_SQUAD_ORDER_MODE, Tag.TAG_STRING)) {
+            try {
+                this.squadOrderMode = SquadOrderMode.valueOf(compound.getString(TAG_SQUAD_ORDER_MODE));
+            } catch (IllegalArgumentException ignored) {
+                this.squadOrderMode = SquadOrderMode.NONE;
+            }
+        }
+        this.squadOrderPos = NbtUtils.readBlockPos(compound, TAG_SQUAD_ORDER_POS).orElse(null);
+        if (this.squadOrderMode == SquadOrderMode.MOVE_TO && this.squadOrderPos == null) {
+            this.squadOrderMode = SquadOrderMode.NONE;
         }
     }
 

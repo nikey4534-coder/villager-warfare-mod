@@ -1,0 +1,517 @@
+{
+  "id": "mission1_quarry_rescue",
+  "titleKey": "campaign.villagerwarfare.mission1.title",
+  "size": [
+    96,
+    24,
+    72
+  ],
+  "groundYOffset": 2,
+  "structureParts": [
+    {
+      "template": "villagerwarfare:campaign/mission1/part_0_0",
+      "offset": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "template": "villagerwarfare:campaign/mission1/part_1_0",
+      "offset": [
+        48,
+        0,
+        0
+      ]
+    },
+    {
+      "template": "villagerwarfare:campaign/mission1/part_0_1",
+      "offset": [
+        0,
+        0,
+        48
+      ]
+    },
+    {
+      "template": "villagerwarfare:campaign/mission1/part_1_1",
+      "offset": [
+        48,
+        0,
+        48
+      ]
+    }
+  ],
+  "playerSpawn": {
+    "x": 14.5,
+    "y": 3.0,
+    "z": 60.5,
+    "yaw": -90.0
+  },
+  "initialSquad": [
+    {
+      "type": "shield",
+      "x": 17.5,
+      "y": 3.0,
+      "z": 58.5
+    },
+    {
+      "type": "shield",
+      "x": 17.5,
+      "y": 3.0,
+      "z": 62.5
+    },
+    {
+      "type": "shotgun",
+      "x": 11.5,
+      "y": 3.0,
+      "z": 59.5
+    },
+    {
+      "type": "shotgun",
+      "x": 11.5,
+      "y": 3.0,
+      "z": 61.5
+    },
+    {
+      "type": "shotgun",
+      "x": 13.5,
+      "y": 3.0,
+      "z": 63.5
+    }
+  ],
+  "reinforcements": {
+    "square": [
+      {
+        "type": "shield",
+        "x": 22.5,
+        "y": 3.0,
+        "z": 38.5
+      },
+      {
+        "type": "shotgun",
+        "x": 20.5,
+        "y": 3.0,
+        "z": 37.5
+      },
+      {
+        "type": "shotgun",
+        "x": 20.5,
+        "y": 3.0,
+        "z": 39.5
+      }
+    ]
+  },
+  "doors": {
+    "safehouse": [
+      [
+        25,
+        3,
+        38
+      ],
+      [
+        25,
+        3,
+        39
+      ]
+    ],
+    "hostagePen1": [
+      [
+        31,
+        3,
+        34
+      ],
+      [
+        31,
+        3,
+        35
+      ]
+    ],
+    "prison": [
+      [
+        69,
+        9,
+        10
+      ],
+      [
+        70,
+        9,
+        10
+      ]
+    ],
+    "barracks": [
+      [
+        82,
+        7,
+        17
+      ],
+      [
+        82,
+        7,
+        18
+      ]
+    ]
+  },
+  "hostageGroups": [
+    {
+      "id": "square",
+      "members": [
+        {
+          "x": 27.5,
+          "y": 3.0,
+          "z": 34.5,
+          "leader": false
+        },
+        {
+          "x": 29.5,
+          "y": 3.0,
+          "z": 34.5,
+          "leader": false
+        },
+        {
+          "x": 28.5,
+          "y": 3.0,
+          "z": 35.5,
+          "leader": false
+        }
+      ]
+    },
+    {
+      "id": "prison",
+      "members": [
+        {
+          "x": 70.5,
+          "y": 9.0,
+          "z": 7.5,
+          "leader": true
+        },
+        {
+          "x": 64.5,
+          "y": 9.0,
+          "z": 8.5,
+          "leader": false
+        },
+        {
+          "x": 67.5,
+          "y": 9.0,
+          "z": 7.5,
+          "leader": false
+        },
+        {
+          "x": 73.5,
+          "y": 9.0,
+          "z": 7.5,
+          "leader": false
+        },
+        {
+          "x": 76.5,
+          "y": 9.0,
+          "z": 8.5,
+          "leader": false
+        }
+      ]
+    }
+  ],
+  "barrels": [
+    [
+      40,
+      3,
+      54
+    ],
+    [
+      65,
+      7,
+      37
+    ],
+    [
+      57,
+      7,
+      21
+    ],
+    [
+      80,
+      7,
+      16
+    ]
+  ],
+  "totems": [
+    [
+      49,
+      3,
+      62
+    ],
+    [
+      40,
+      3,
+      30
+    ],
+    [
+      81,
+      7,
+      41
+    ]
+  ],
+  "supplyCrates": [
+    {
+      "id": "square",
+      "pos": [
+        27,
+        3,
+        40
+      ],
+      "lockedUntilRescue": "square"
+    },
+    {
+      "id": "trench",
+      "pos": [
+        87,
+        3,
+        47
+      ],
+      "lockedUntilRescue": null
+    }
+  ],
+  "triggers": {
+    "square": {
+      "min": [
+        15,
+        2,
+        23
+      ],
+      "max": [
+        54,
+        18,
+        47
+      ]
+    },
+    "quarry": {
+      "min": [
+        55,
+        2,
+        26
+      ],
+      "max": [
+        91,
+        20,
+        49
+      ]
+    },
+    "campOuter": {
+      "min": [
+        43,
+        6,
+        4
+      ],
+      "max": [
+        90,
+        20,
+        26
+      ]
+    },
+    "campInner": {
+      "min": [
+        55,
+        6,
+        4
+      ],
+      "max": [
+        89,
+        20,
+        18
+      ]
+    }
+  },
+  "waves": {
+    "checkpoint": [
+      {
+        "kind": "pillager",
+        "x": 40.5,
+        "y": 3.0,
+        "z": 61.5
+      },
+      {
+        "kind": "pillager",
+        "x": 42.5,
+        "y": 3.0,
+        "z": 52.5
+      },
+      {
+        "kind": "pillager",
+        "x": 45.5,
+        "y": 3.0,
+        "z": 57.5
+      },
+      {
+        "kind": "pillager_leader",
+        "x": 44.5,
+        "y": 3.0,
+        "z": 52.5
+      }
+    ],
+    "square": [
+      {
+        "kind": "pillager",
+        "x": 32.5,
+        "y": 3.0,
+        "z": 26.5
+      },
+      {
+        "kind": "pillager",
+        "x": 41.5,
+        "y": 3.0,
+        "z": 34.5
+      },
+      {
+        "kind": "pillager",
+        "x": 51.5,
+        "y": 3.0,
+        "z": 38.5
+      },
+      {
+        "kind": "pillager_elite_chain",
+        "x": 47.5,
+        "y": 6.0,
+        "z": 29.5
+      },
+      {
+        "kind": "vindicator",
+        "x": 32.5,
+        "y": 3.0,
+        "z": 42.5
+      },
+      {
+        "kind": "vindicator",
+        "x": 38.5,
+        "y": 3.0,
+        "z": 30.5
+      }
+    ],
+    "quarry": [
+      {
+        "kind": "pillager",
+        "x": 67.5,
+        "y": 7.0,
+        "z": 35.5
+      },
+      {
+        "kind": "pillager",
+        "x": 62.5,
+        "y": 7.0,
+        "z": 27.5
+      },
+      {
+        "kind": "pillager_elite_iron",
+        "x": 68.5,
+        "y": 7.0,
+        "z": 42.5
+      },
+      {
+        "kind": "pillager_elite_iron",
+        "x": 76.5,
+        "y": 7.0,
+        "z": 37.5
+      },
+      {
+        "kind": "vindicator",
+        "x": 70.5,
+        "y": 7.0,
+        "z": 34.5
+      },
+      {
+        "kind": "vindicator",
+        "x": 78.5,
+        "y": 7.0,
+        "z": 36.5
+      },
+      {
+        "kind": "pillager",
+        "x": 72.5,
+        "y": 3.0,
+        "z": 46.5
+      }
+    ],
+    "campOuter": [
+      {
+        "kind": "pillager",
+        "x": 59.5,
+        "y": 7.0,
+        "z": 19.5
+      },
+      {
+        "kind": "pillager",
+        "x": 77.5,
+        "y": 7.0,
+        "z": 18.5
+      },
+      {
+        "kind": "pillager_elite_iron",
+        "x": 69.5,
+        "y": 7.0,
+        "z": 17.5
+      },
+      {
+        "kind": "pillager_multishot",
+        "x": 52.5,
+        "y": 7.0,
+        "z": 16.5
+      },
+      {
+        "kind": "vindicator",
+        "x": 64.5,
+        "y": 7.0,
+        "z": 18.5
+      },
+      {
+        "kind": "vindicator",
+        "x": 74.5,
+        "y": 7.0,
+        "z": 21.5
+      }
+    ],
+    "campInner": [
+      {
+        "kind": "warden_boss",
+        "x": 70.5,
+        "y": 7.0,
+        "z": 14.5
+      },
+      {
+        "kind": "evoker",
+        "x": 73.5,
+        "y": 7.0,
+        "z": 13.5
+      },
+      {
+        "kind": "pillager_elite_iron",
+        "x": 62.5,
+        "y": 9.0,
+        "z": 11.5
+      },
+      {
+        "kind": "pillager_elite_iron",
+        "x": 77.5,
+        "y": 9.0,
+        "z": 11.5
+      }
+    ],
+    "campBarracks": [
+      {
+        "kind": "pillager",
+        "x": 84.5,
+        "y": 7.0,
+        "z": 16.5
+      },
+      {
+        "kind": "pillager",
+        "x": 86.5,
+        "y": 7.0,
+        "z": 18.5
+      },
+      {
+        "kind": "vindicator",
+        "x": 84.5,
+        "y": 7.0,
+        "z": 19.5
+      }
+    ]
+  }
+}

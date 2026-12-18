@@ -14,6 +14,7 @@ import com.villagerwarfare.client.renderer.ClientDebrisManager;
 import com.villagerwarfare.client.renderer.ClientTracerManager;
 import com.villagerwarfare.client.renderer.GuidedMissileRenderer;
 import com.villagerwarfare.client.renderer.HeavyMechRenderer;
+import com.villagerwarfare.client.renderer.MainBattleTankRenderer;
 import com.villagerwarfare.client.renderer.QuadMgTurretRenderer;
 import com.villagerwarfare.client.renderer.ShieldDomeRenderer;
 import com.villagerwarfare.client.renderer.ShieldVillagerRenderer;
@@ -129,6 +130,7 @@ public final class VillagerWarfareClient {
         event.registerEntityRenderer(ModEntities.SHIELD_VILLAGER.get(), ShieldVillagerRenderer::new);
         event.registerEntityRenderer(ModEntities.HEAVY_MECH.get(), HeavyMechRenderer::new);
         event.registerEntityRenderer(ModEntities.BASTION_MECH.get(), BastionMechRenderer::new);
+        event.registerEntityRenderer(ModEntities.MAIN_BATTLE_TANK.get(), MainBattleTankRenderer::new);
     }
 
     private static void onRegisterParticles(RegisterParticleProvidersEvent event) {

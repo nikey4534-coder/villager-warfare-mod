@@ -9,6 +9,7 @@ import com.villagerwarfare.entity.projectile.BaseShellEntity;
 import com.villagerwarfare.entity.projectile.GuidedMissileEntity;
 import com.villagerwarfare.entity.turret.CannonTurretEntity;
 import com.villagerwarfare.entity.turret.QuadMgTurretEntity;
+import com.villagerwarfare.entity.vehicle.MainBattleTankEntity;
 import java.util.function.Supplier;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
@@ -92,6 +93,15 @@ public final class ModEntities {
                     .build("bastion_mech")
     );
 
+    public static final Supplier<EntityType<MainBattleTankEntity>> MAIN_BATTLE_TANK = ENTITIES.register(
+            "main_battle_tank",
+            () -> EntityType.Builder.of(MainBattleTankEntity::new, MobCategory.CREATURE)
+                    .sized(4.8F, 4.4F)
+                    .clientTrackingRange(18)
+                    .updateInterval(2)
+                    .build("main_battle_tank")
+    );
+
     public static void registerAttributes(EntityAttributeCreationEvent event) {
         event.put(QUAD_MG_TURRET.get(), QuadMgTurretEntity.createAttributes().build());
         event.put(CANNON_TURRET.get(), CannonTurretEntity.createAttributes().build());
@@ -99,6 +109,7 @@ public final class ModEntities {
         event.put(SHIELD_VILLAGER.get(), ShieldVillagerEntity.createAttributes().build());
         event.put(HEAVY_MECH.get(), HeavyMechEntity.createAttributes().build());
         event.put(BASTION_MECH.get(), BastionMechEntity.createAttributes().build());
+        event.put(MAIN_BATTLE_TANK.get(), MainBattleTankEntity.createAttributes().build());
     }
 
     private ModEntities() {

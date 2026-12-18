@@ -31,6 +31,7 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.SHIELD_VILLAGER_SPAWN_EGG.get());
                         output.accept(ModItems.HEAVY_MECH_SPAWN_EGG.get());
                         output.accept(ModItems.BASTION_MECH_SPAWN_EGG.get());
+                        output.accept(ModItems.MAIN_BATTLE_TANK_SPAWN_EGG.get());
                         output.accept(ModItems.MECH_ARM_GATLING.get());
                         output.accept(ModItems.MECH_ARM_SHOTGUN.get());
                         output.accept(ModItems.MECH_ARM_BURST_RIFLE.get());

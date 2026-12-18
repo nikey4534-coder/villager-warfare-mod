@@ -426,127 +426,131 @@ def box_centered(
 # 1. Central Hull & Belly Anchor
 # -----------------------------------------------------------------------------
 def build_hull(model: GeoModelBuilder) -> None:
-    # Lower armored tub (ground clearance Y=9.5, tapers cleanly inside track X=±20.5)
-    box_centered(model, "hull_armor", 0.0, 10.0, 0.0, 39.0, 10.0, 96.0, matte(ARMOR_SLATE, rivets=True))
+    # Widened heavy lower armored tub (X in [-23.2, +23.2], hugs track pod inner walls tightly)
+    box_centered(model, "hull_armor", 0.0, 9.5, 0.0, 46.4, 12.0, 98.0, matte(ARMOR_SLATE, rivets=True))
     # Deep belly skid plate
-    box_centered(model, "hull_armor", 0.0, 9.0, 2.0, 33.0, 2.0, 82.0, matte(CHASSIS_DARK))
+    box_centered(model, "hull_armor", 0.0, 8.5, 2.0, 39.0, 2.2, 84.0, matte(CHASSIS_DARK))
 
-    # Front nose block & lower glacis (Z=-50..-36, Y=10..18)
-    box_centered(model, "hull_armor", 0.0, 10.5, -45.5, 37.0, 8.0, 12.0, camo_olive_framed(border_w=2))
-    box_centered(model, "hull_armor", 0.0, 11.5, -51.0, 34.0, 6.2, 4.0, matte(OLIVE_DARK),
+    # Widened front nose block & lower glacis (Z=-51..-36, Y=10..19)
+    box_centered(model, "hull_armor", 0.0, 10.2, -45.5, 44.6, 9.0, 13.0, camo_olive_framed(border_w=2))
+    box_centered(model, "hull_armor", 0.0, 11.2, -51.2, 41.6, 6.8, 4.2, matte(OLIVE_DARK),
                  pivot=[0.0, 14.5, -50.0], rotation=[-22.0, 0.0, 0.0])
 
-    # Stepped internal core fill strictly BELOW the 29° sloped glacis (so it never hides the emerald emblem!)
-    box_centered(model, "hull_armor", 0.0, 14.0, -34.0, 35.0, 7.0, 14.0, matte(OLIVE_DARK))
-    box_centered(model, "hull_armor", 0.0, 14.0, -21.0, 36.0, 13.5, 16.0, matte(OLIVE_DARK))
-    box_centered(model, "hull_armor", 0.0, 18.0, 0.0, 40.0, 15.0, 34.0, camo(rivets=True))
+    # Widened stepped internal core fill strictly BELOW the 29° sloped glacis (no gap beside front pods)
+    box_centered(model, "hull_armor", 0.0, 13.5, -34.0, 44.0, 8.0, 15.0, matte(OLIVE_DARK))
+    box_centered(model, "hull_armor", 0.0, 14.0, -21.0, 45.2, 14.5, 16.5, matte(OLIVE_DARK))
+    box_centered(model, "hull_armor", 0.0, 17.5, 0.0, 46.4, 16.0, 36.0, camo(rivets=True))
 
-    # Iconic main sloped upper glacis plate (from Y=17.5, Z=-49 up to Y=31.2, Z=-23.5; angle = +29 deg)
+    # Iconic main sloped upper glacis plate (widened to 43.2 px to flush-meet front track pods)
     # rx_json = +29 tilts forward (-Z) DOWN and rear (+Z) UP in GeckoLib 4.
     glacis_piv = [0.0, 24.8, -36.2]
     box_centered(
-        model, "hull_armor", 0.0, 22.8, -36.2, 36.5, 4.0, 28.5,
+        model, "hull_armor", 0.0, 22.8, -36.2, 43.2, 4.2, 28.5,
         matte(OLIVE_DARK),
         face_painters={"up": emerald_glacis_plate(), "north": matte(OLIVE_MAIN)},
         pivot=glacis_piv,
         rotation=[29.0, 0.0, 0.0],
     )
-    # Raised outer cheek ribs framing the sloped glacis
+    # Raised heavy outer cheek ribs framing the sloped glacis
     for sx in (-1.0, 1.0):
         box_centered(
-            model, "hull_armor", sx * 17.6, 24.2, -36.2, 3.0, 3.2, 29.5,
+            model, "hull_armor", sx * 21.0, 24.0, -36.2, 3.8, 3.6, 29.8,
             matte(OLIVE_MAIN, rivets=True),
             pivot=glacis_piv,
             rotation=[29.0, 0.0, 0.0],
         )
         # Iconic gunmetal vertical armored bumper straps wrapping nose -> lower glacis edge
-        box_centered(model, "hull_armor", sx * 11.4, 10.5, -51.8, 3.2, 8.8, 2.2, matte(GUNMETAL_LIGHT))
-        box_centered(model, "hull_armor", sx * 11.4, 17.8, -48.6, 3.4, 2.2, 7.2, matte(GUNMETAL),
-                     pivot=[sx * 11.4, 18.4, -50.2], rotation=[29.0, 0.0, 0.0])
+        box_centered(model, "hull_armor", sx * 12.6, 10.2, -52.0, 3.4, 9.2, 2.4, matte(GUNMETAL_LIGHT))
+        box_centered(model, "hull_armor", sx * 12.6, 17.8, -48.6, 3.6, 2.4, 7.4, matte(GUNMETAL),
+                     pivot=[sx * 12.6, 18.4, -50.2], rotation=[29.0, 0.0, 0.0])
         # Tow shackle block on chin
-        box_centered(model, "hull_armor", sx * 11.4, 11.2, -53.2, 2.4, 2.6, 1.8, matte(STEEL_PISTON))
+        box_centered(model, "hull_armor", sx * 12.6, 11.0, -53.4, 2.6, 2.8, 2.0, matte(STEEL_PISTON))
 
     # Horizontal seam strip dividing lower & upper glacis (just below the emerald diamond)
     box_centered(
-        model, "hull_armor", 0.0, 26.2, -46.8, 36.0, 1.4, 2.0,
+        model, "hull_armor", 0.0, 26.2, -46.8, 42.6, 1.6, 2.2,
         matte(OLIVE_LIGHT),
         pivot=glacis_piv,
         rotation=[29.0, 0.0, 0.0],
     )
 
     # Raised driver's periscope hood & flanking sloped louvered intake vents (clearly above glacis top!)
-    box_centered(model, "hull_armor", 0.0, 30.0, -14.0, 38.0, 6.8, 19.0, matte(OLIVE_MAIN, rivets=True))
-    box_centered(model, "hull_armor", 0.0, 31.2, -20.8, 17.6, 6.2, 9.2, matte(OLIVE_DARK))
-    box_centered(model, "hull_armor", 0.0, 36.8, -20.2, 19.4, 2.2, 11.0, camo_olive_framed(border_w=1))
+    box_centered(model, "hull_armor", 0.0, 30.0, -14.0, 44.0, 6.8, 19.5, matte(OLIVE_MAIN, rivets=True))
+    box_centered(model, "hull_armor", 0.0, 31.2, -20.8, 18.4, 6.2, 9.4, matte(OLIVE_DARK))
+    box_centered(model, "hull_armor", 0.0, 36.8, -20.2, 20.4, 2.2, 11.2, camo_olive_framed(border_w=1))
     # Glowing cyan-green driver's wide periscope slit (100% unobstructed)
     box_centered(
-        model, "hull_armor", 0.0, 33.4, -25.4, 14.2, 3.0, 1.8,
+        model, "hull_armor", 0.0, 33.4, -25.4, 14.8, 3.0, 1.8,
         matte(GUNMETAL_DARK),
         face_painters={"north": optic_lens(GLOW_CYAN_GREEN)},
     )
     # Dual flanking recessed intake louvers on upper glacis brow (100% unobstructed)
     for sx in (-1.0, 1.0):
         box_centered(
-            model, "hull_armor", sx * 13.8, 33.6, -20.8, 7.8, 2.4, 10.6,
+            model, "hull_armor", sx * 15.2, 33.6, -20.8, 9.2, 2.4, 10.8,
             matte(GUNMETAL_DARK),
             face_painters={"up": louver_grille(horizontal=True)},
-            pivot=[sx * 13.8, 34.2, -20.8],
+            pivot=[sx * 15.2, 34.2, -20.8],
             rotation=[22.0, 0.0, 0.0],
         )
-        # Forward small side shoulder sensor/armor cheek
-        box_centered(model, "hull_armor", sx * 18.8, 22.0, -21.0, 4.0, 10.5, 12.0, camo(rivets=True))
-        # Tiny front marker lamp (cleanly outboard of the vertical bumper strap at X=±11.4)
+        # Forward heavy side shoulder armor cheek bridging to front track pod
+        box_centered(model, "hull_armor", sx * 21.2, 21.5, -21.0, 5.2, 11.5, 13.0, camo(rivets=True))
+        # Front marker lamp (outboard of the vertical bumper strap)
         box_centered(
-            model, "hull_armor", sx * 16.0, 14.2, -51.8, 2.6, 2.0, 1.2,
+            model, "hull_armor", sx * 18.4, 14.2, -52.0, 2.8, 2.2, 1.4,
             matte(GUNMETAL_DARK),
             face_painters={"north": matte(GLOW_AMBER, noise=0, emissive=True)},
         )
 
-    # Iconic heavy dark-gunmetal mid-hull structural waist collar (fills central gap Z=-15..+15)
-    box_centered(model, "hull_armor", 0.0, 12.0, 0.0, 47.0, 22.5, 16.0, gunmetal_ribbed(horizontal=True))
+    # Heavy broad mid-hull armored waist & side sponsons (eliminates skinny 'I-beam' waist between pods!)
+    box_centered(model, "hull_armor", 0.0, 10.5, 0.0, 54.0, 24.0, 24.0, gunmetal_ribbed(horizontal=True))
     for sx in (-1.0, 1.0):
-        # Outer armored mid-waist bolster cheek (reaches X=±26 inside the Z∈[-15,+15] track gap)
-        box_centered(model, "hull_armor", sx * 23.0, 13.0, 0.0, 7.0, 19.0, 14.0, matte(ARMOR_SLATE, rivets=True))
-        box_centered(model, "hull_armor", sx * 26.2, 16.0, 0.0, 2.6, 12.0, 10.0, matte(GUNMETAL_DARK))
-        box_centered(model, "hull_armor", sx * 20.5, 32.0, 0.0, 10.5, 4.5, 16.0, matte(GUNMETAL, rivets=True))
-        # Forward/rear sloped collar shoulders bridging into hull flanks
-        box_centered(model, "hull_armor", sx * 20.2, 15.0, -11.5, 6.2, 18.0, 8.5, camo_olive_framed(border_w=1))
-        box_centered(model, "hull_armor", sx * 20.2, 15.0, 11.5, 6.2, 18.0, 8.5, camo_olive_framed(border_w=1))
-        # Diagonal secondary lower waist armor fillet
-        box_centered(model, "hull_armor", sx * 22.5, 10.5, 0.0, 5.5, 3.5, 22.0, matte(GUNMETAL_DARK))
+        # Broad stepped armored side sponson / auxiliary fuel & stowage cheek (reaches X=±35.5 in Z∈[-15,+15])
+        box_centered(model, "hull_armor", sx * 28.5, 11.5, 0.0, 12.0, 20.5, 22.0, camo_olive_framed(border_w=2))
+        box_centered(model, "hull_armor", sx * 34.2, 13.0, 0.0, 3.6, 15.0, 16.0, matte(ARMOR_SLATE, rivets=True))
+        box_centered(model, "hull_armor", sx * 26.0, 30.8, 0.0, 15.0, 4.6, 22.0, matte(GUNMETAL, rivets=True))
+        # Heavy forward/rear transition fillets seamlessly linking mid-sponson to front/rear track sockets
+        box_centered(model, "hull_armor", sx * 22.2, 12.0, -14.5, 7.6, 21.0, 11.0, camo_olive_framed(border_w=1))
+        box_centered(model, "hull_armor", sx * 22.2, 12.0, 14.5, 7.6, 21.0, 11.0, camo_olive_framed(border_w=1))
+        # Lower armored sponson belly skirt
+        box_centered(model, "hull_armor", sx * 27.0, 9.5, 0.0, 11.0, 3.8, 28.0, matte(GUNMETAL_DARK))
 
-    # Vertical hydraulic outrigger housing sockets at Z = ±44.4 (tall enough to keep beam seated during -3 px drop)
+    # Massive armored hydraulic sponson sockets at Z = ±44.4 (tall & wide, zero daylight gap to pods!)
     for sx in (-1.0, 1.0):
-        for sz_pos in (FRONT_POD_CZ, REAR_POD_CZ):
-            box_centered(model, "hull_armor", sx * 19.0, 9.5, sz_pos, 9.0, 12.5, 13.0, matte(GUNMETAL_DARK, rivets=True))
-            box_centered(model, "hull_armor", sx * 22.8, 10.0, sz_pos, 2.6, 11.5, 11.0, matte(ARMOR_SLATE))
+        for is_f, sz_pos in ((True, FRONT_POD_CZ), (False, REAR_POD_CZ)):
+            sock_x = 19.6 if is_f else 20.2
+            lip_x = 22.8 if is_f else 23.8
+            box_centered(model, "hull_armor", sx * sock_x, 9.0, sz_pos, 10.5, 16.5, 28.0, matte(GUNMETAL_DARK, rivets=True))
+            box_centered(model, "hull_armor", sx * lip_x, 9.5, sz_pos, 3.0, 15.5, 25.0, matte(ARMOR_SLATE, rivets=True))
+            # Top beveled olive armor cap over socket (bridges visually to track pod shoulder)
+            box_centered(model, "hull_armor", sx * (sock_x + 0.8), 24.0, sz_pos - (6.0 if is_f else -6.0), 8.2, 3.0, 18.0, camo_olive_framed(border_w=1))
 
     # Upper hull turret deck & octagonal-stepped turret ring collar (centered at Z=4)
-    box_centered(model, "hull_armor", 0.0, 32.5, 4.0, 40.0, 5.5, 32.0, camo_olive_framed(border_w=2))
-    box_centered(model, "hull_armor", 0.0, 37.5, 4.0, 35.0, 2.2, 35.0, matte(GUNMETAL_DARK))
-    box_centered(model, "hull_armor", 0.0, 39.2, 4.0, 31.0, 2.4, 31.0, gunmetal_ribbed(horizontal=False))
+    box_centered(model, "hull_armor", 0.0, 32.5, 4.0, 44.5, 5.5, 34.0, camo_olive_framed(border_w=2))
+    box_centered(model, "hull_armor", 0.0, 37.5, 4.0, 36.0, 2.2, 36.0, matte(GUNMETAL_DARK))
+    box_centered(model, "hull_armor", 0.0, 39.2, 4.0, 31.5, 2.4, 31.5, gunmetal_ribbed(horizontal=False))
     # Corner chamfer blocks on turret ring
     for sx in (-1.0, 1.0):
         for sz in (-1.0, 1.0):
-            box_centered(model, "hull_armor", sx * 13.5, 38.0, 4.0 + sz * 13.5, 6.0, 3.2, 6.0,
-                         matte(ARMOR_SLATE), pivot=[sx * 13.5, 39.0, 4.0 + sz * 13.5], rotation=[0.0, 45.0, 0.0])
+            box_centered(model, "hull_armor", sx * 13.8, 38.0, 4.0 + sz * 13.8, 6.2, 3.2, 6.2,
+                         matte(ARMOR_SLATE), pivot=[sx * 13.8, 39.0, 4.0 + sz * 13.8], rotation=[0.0, 45.0, 0.0])
 
-    # Rear engine power-pack deck (Z=+18..+53, X in [-19.5, +19.5], bastion_mech industrial styling)
-    box_centered(model, "hull_armor", 0.0, 16.0, 34.0, 38.5, 16.5, 34.0, camo_olive_framed(border_w=2))
-    box_centered(model, "hull_armor", 0.0, 31.5, 33.5, 34.0, 4.0, 30.0, matte(OLIVE_MAIN, rivets=True))
+    # Widened rear engine power-pack deck (Z=+18..+54, X in [-23.8, +23.8], flush with rear pods)
+    box_centered(model, "hull_armor", 0.0, 15.0, 34.5, 47.4, 17.5, 35.0, camo_olive_framed(border_w=2))
+    box_centered(model, "hull_armor", 0.0, 31.5, 34.0, 42.0, 4.0, 31.0, matte(OLIVE_MAIN, rivets=True))
     # Twin horizontal top radiator louver decks
     for sx in (-1.0, 1.0):
         box_centered(
-            model, "hull_armor", sx * 9.5, 34.8, 35.0, 12.5, 1.8, 22.0,
+            model, "hull_armor", sx * 11.2, 34.8, 35.0, 15.0, 1.8, 22.5,
             matte(GUNMETAL_DARK),
             face_painters={"up": louver_grille(horizontal=True)},
         )
         # Heavy longitudinal spine rib
-        box_centered(model, "hull_armor", sx * 16.8, 32.0, 34.0, 2.8, 3.6, 29.0, matte(GUNMETAL))
+        box_centered(model, "hull_armor", sx * 20.2, 32.0, 34.0, 3.2, 3.8, 30.0, matte(GUNMETAL))
     # Rear spine ridge
-    box_centered(model, "hull_armor", 0.0, 34.8, 34.0, 4.2, 2.2, 26.0, matte(ARMOR_SLATE, rivets=True))
+    box_centered(model, "hull_armor", 0.0, 34.8, 34.0, 4.8, 2.2, 26.5, matte(ARMOR_SLATE, rivets=True))
     # Angled rear exhaust bulkhead (Z=+49..+56)
-    box_centered(model, "hull_armor", 0.0, 12.5, 51.0, 37.0, 17.5, 7.0, matte(OLIVE_DARK, rivets=True),
+    box_centered(model, "hull_armor", 0.0, 12.0, 51.0, 45.6, 18.0, 7.2, matte(OLIVE_DARK, rivets=True),
                  pivot=[0.0, 21.0, 51.0], rotation=[12.0, 0.0, 0.0])
     box_centered(
         model, "hull_armor", 0.0, 15.0, 54.0, 24.0, 12.0, 2.2,
@@ -599,20 +603,28 @@ def build_track_pod(model: GeoModelBuilder, tag: str, is_left: bool, is_front: b
     inner_x = cx - sx * (pw * 0.5)
     outer_x = cx + sx * (pw * 0.5)
 
-    # 1. Heavy dual-tier horizontal telescoping hydraulic beam (stays deeply seated inside hull socket)
-    beam_x0 = sx * 12.0
-    beam_x1 = inner_x + sx * 2.0
+    # 1. Massive Armored Box-Girder Sponson Arm (replaces skinny axle; deeply seated in widened hull)
+    beam_x0 = sx * 10.0
+    beam_x1 = inner_x + sx * 3.0
     bx_mid = (beam_x0 + beam_x1) * 0.5
     bx_len = abs(beam_x1 - beam_x0)
-    box_centered(model, arm_bone, bx_mid, 10.2, cz, bx_len, 6.8, 8.0, matte(STEEL_PISTON))
-    box_centered(model, arm_bone, bx_mid, 11.6, cz, bx_len, 4.0, 9.6, matte(GUNMETAL, rivets=True))
-    box_centered(model, arm_bone, inner_x - sx * 3.0, 9.6, cz, 7.6, 8.2, 10.4, matte(GUNMETAL_DARK, rivets=True))
-    # Heavy rotating clevis knuckle bridging into pod inner wall
-    box_centered(model, arm_bone, cx - sx * (pw * 0.25), 10.2, cz, pw * 0.58, 7.0, 8.6, matte(ARMOR_SLATE))
+    # Primary heavy box-girder armored bridge (Z=22 px wide, Y=8.6..21.2 -> solid tank-grade structure!)
+    box_centered(model, arm_bone, bx_mid, 8.6, cz, bx_len, 12.6, 21.5, matte(ARMOR_SLATE, rivets=True))
+    # Olive-camo top armored shroud plate over the suspension arm
+    box_centered(model, arm_bone, bx_mid, 19.8, cz, bx_len - 1.5, 3.0, 19.5, camo_olive_framed(border_w=1))
+    # Upper & lower dark gunmetal structural flanges
+    box_centered(model, arm_bone, bx_mid, 7.8, cz, bx_len - 1.0, 2.2, 23.5, matte(GUNMETAL_DARK, rivets=True))
+    # Twin heavy flanking hydraulic piston rams (visible on front & rear faces when telescoping out in Siege Mode)
+    for pz_off in (-9.6, 9.6):
+        box_centered(model, arm_bone, bx_mid, 12.8, cz + pz_off, bx_len, 3.8, 3.8, matte(STEEL_PISTON))
+        box_centered(model, arm_bone, inner_x - sx * 2.4, 12.0, cz + pz_off, 5.6, 5.4, 5.2, matte(GUNMETAL_DARK, rivets=True))
+    # Heavy armored clevis collar bridging directly into pod inner wall
+    box_centered(model, arm_bone, inner_x - sx * 1.8, 8.2, cz, 8.4, 14.2, 24.0, matte(GUNMETAL, rivets=True))
+    box_centered(model, arm_bone, cx - sx * (pw * 0.25), 9.0, cz, pw * 0.58, 11.0, 18.0, matte(ARMOR_SLATE))
 
-    # 2. Yaw turret-knuckle & inner sliding guide rail (stays seated in pod dovetail when pod slides along Z)
-    box_centered(model, yaw_bone, inner_x + sx * 1.0, 9.2, cz, 5.6, 9.2, 15.5, matte(GUNMETAL, rivets=True))
-    box_centered(model, yaw_bone, inner_x + sx * 2.2, 10.4, cz, 4.0, 6.6, 30.0, matte(GUNMETAL_DARK))
+    # 2. Heavy Yaw Turret-Knuckle & Armored Inner Sliding Guide Rail (solid industrial joint)
+    box_centered(model, yaw_bone, inner_x + sx * 1.2, 8.0, cz, 7.2, 14.5, 24.5, matte(GUNMETAL, rivets=True))
+    box_centered(model, yaw_bone, inner_x + sx * 2.4, 9.6, cz, 4.8, 10.0, 34.0, matte(GUNMETAL_DARK))
 
     # 3. Main Track Pod Assembly (ground contact at Y = 0.0)
     belt_w = pw - 5.2
@@ -637,12 +649,12 @@ def build_track_pod(model: GeoModelBuilder, tag: str, is_left: bool, is_front: b
             rotation=[slope_deg, 0.0, 0.0],
         )
 
-    # Raised armored shoulder fender cowl (rear half of front pod, front half of rear pod — matches concept art!)
+    # Raised armored shoulder fender cowl (extends slightly inward to armor-lock with widened hull sponson)
     shoulder_z = cz - sz * 11.5
     shoulder_h = 26.0 if is_front else 27.5
-    box_centered(model, pod_bone, cx - sx * 0.5, 14.5, shoulder_z, pw - 1.0, shoulder_h - 14.5, 25.0, camo_olive_framed(border_w=2))
+    box_centered(model, pod_bone, cx - sx * 1.1, 14.5, shoulder_z, pw + 0.4, shoulder_h - 14.5, 26.0, camo_olive_framed(border_w=2))
     # Top armored deck hatch/trim on shoulder
-    box_centered(model, pod_bone, cx - sx * 0.5, shoulder_h - 1.2, shoulder_z, pw - 4.4, 2.0, 19.0, matte(OLIVE_MAIN, rivets=True))
+    box_centered(model, pod_bone, cx - sx * 0.8, shoulder_h - 1.2, shoulder_z, pw - 3.6, 2.0, 20.0, matte(OLIVE_MAIN, rivets=True))
 
     # Sloped main armored fender hood descending from shoulder toward outer tip (matches concept art silhouette!)
     hood_z = cz + sz * 9.0

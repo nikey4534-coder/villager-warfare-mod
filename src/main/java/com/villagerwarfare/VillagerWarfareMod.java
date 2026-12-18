@@ -1,6 +1,8 @@
 package com.villagerwarfare;
 
 import com.mojang.logging.LogUtils;
+import com.villagerwarfare.campaign.CampaignCommands;
+import com.villagerwarfare.campaign.CampaignMissionManager;
 import com.villagerwarfare.combat.ServerWeaponTriggerManager;
 import com.villagerwarfare.config.ModClientConfig;
 import com.villagerwarfare.config.ModServerConfig;
@@ -52,6 +54,13 @@ public final class VillagerWarfareMod {
         NeoForge.EVENT_BUS.addListener(com.villagerwarfare.combat.ControlTenacityHelper::onEntityLeaveLevel);
         NeoForge.EVENT_BUS.addListener(com.villagerwarfare.combat.ShieldFieldHelper::onLivingIncomingDamage);
         NeoForge.EVENT_BUS.addListener(com.villagerwarfare.combat.ArmorShredHelper::onEntityInteract);
+        NeoForge.EVENT_BUS.addListener(CampaignCommands::onRegisterCommands);
+        NeoForge.EVENT_BUS.addListener(CampaignMissionManager::onServerTick);
+        NeoForge.EVENT_BUS.addListener(CampaignMissionManager::onFinalizeSpawn);
+        NeoForge.EVENT_BUS.addListener(CampaignMissionManager::onBlockBreak);
+        NeoForge.EVENT_BUS.addListener(CampaignMissionManager::onProjectileImpact);
+        NeoForge.EVENT_BUS.addListener(CampaignMissionManager::onLivingDeath);
+        NeoForge.EVENT_BUS.addListener(CampaignMissionManager::onServerStopping);
 
         modContainer.registerConfig(ModConfig.Type.SERVER, ModServerConfig.SPEC);
         modContainer.registerConfig(ModConfig.Type.CLIENT, ModClientConfig.SPEC);

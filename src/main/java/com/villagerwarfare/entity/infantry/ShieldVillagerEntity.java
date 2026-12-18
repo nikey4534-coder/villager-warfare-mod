@@ -1,6 +1,7 @@
 package com.villagerwarfare.entity.infantry;
 
 import com.villagerwarfare.ai.FactionNearestTargetGoal;
+import com.villagerwarfare.ai.SquadCommandGoal;
 import com.villagerwarfare.combat.CombatFacingGuard;
 import com.villagerwarfare.combat.ControlTenacityHelper;
 import com.villagerwarfare.combat.IDynamicShieldBearer;
@@ -108,9 +109,15 @@ public class ShieldVillagerEntity extends AbstractInfantryEntity implements IDyn
     }
 
     @Override
+    public float getFormationForwardOffset() {
+        return 2.4F;
+    }
+
+    @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(2, new ShieldCombatGoal(this));
+        this.goalSelector.addGoal(3, new SquadCommandGoal(this));
         this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 0.85D));
         this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 8.0F));
         this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));

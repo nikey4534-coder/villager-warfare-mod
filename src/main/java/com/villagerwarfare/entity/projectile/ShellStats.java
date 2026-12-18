@@ -543,6 +543,63 @@ public record ShellStats(
                     .build()
     );
 
+    /**
+     * [载] 主战坦克机动形态 · 双联装主炮高爆穿甲弹：中距离交替直击与压制（对重甲/建筑 ×1.35）。
+     */
+    public static final ShellStats MBT_TWIN_CANNON_SHELL = new ShellStats(
+            "mbt_twin_cannon_shell",
+            14.0F,
+            3.10D,
+            0.018D,
+            0.996D,
+            0.55F,
+            0,
+            1.0F,
+            3.2F,
+            0.65F,
+            140,
+            0xFFA233,
+            0.105F,
+            ModDamageTypes.HIGH_EXPLOSIVE_SHELL,
+            WeaponDamageProfile.builder()
+                    .ranged()
+                    .trait(WeaponTrait.ANTI_ARMORED)
+                    .trait(WeaponTrait.ANTI_STRUCTURE)
+                    .bonus(UnitTag.ARMORED, 1.35F)
+                    .bonus(UnitTag.STRUCTURE, 1.35F)
+                    .build()
+    );
+
+    /**
+     * [载] 主战坦克架设形态 · 180mm 重型脉冲攻城炮：超远距高抛震荡重弹（54 伤 + 7.8 格大范围爆破，特攻建筑/重甲/巨型/盾卫）。
+     */
+    public static final ShellStats MBT_SIEGE_SHOCK_SHELL = new ShellStats(
+            "mbt_siege_shock_shell",
+            54.0F,
+            2.75D,
+            0.036D,
+            0.995D,
+            0.40F,
+            0,
+            1.0F,
+            7.8F,
+            1.45F,
+            220,
+            0x34FFB9,
+            0.24F,
+            ModDamageTypes.HIGH_EXPLOSIVE_SHELL,
+            WeaponDamageProfile.builder()
+                    .ranged()
+                    .trait(WeaponTrait.ANTI_ARMORED)
+                    .trait(WeaponTrait.ANTI_STRUCTURE)
+                    .trait(WeaponTrait.ANTI_SHIELDED)
+                    .bonus(UnitTag.STRUCTURE, 1.75F)
+                    .bonus(UnitTag.ARMORED, 1.50F)
+                    .bonus(UnitTag.MASSIVE, 1.40F)
+                    .bonus(UnitTag.SHIELDED, 1.30F)
+                    .build()
+    );
+
     private static final Map<String, ShellStats> REGISTRY = Map.ofEntries(
             Map.entry(QUAD_MG_ROUND.id(), QUAD_MG_ROUND),
             Map.entry(SHOTGUN_PELLET.id(), SHOTGUN_PELLET),
@@ -561,7 +618,9 @@ public record ShellStats(
             Map.entry(BASTION_RAILGUN_BEAM.id(), BASTION_RAILGUN_BEAM),
             Map.entry(BASTION_SIEGE_SHELL.id(), BASTION_SIEGE_SHELL),
             Map.entry(BASTION_SATURATION_ROCKET.id(), BASTION_SATURATION_ROCKET),
-            Map.entry(BASTION_BEACON_STRIKE.id(), BASTION_BEACON_STRIKE)
+            Map.entry(BASTION_BEACON_STRIKE.id(), BASTION_BEACON_STRIKE),
+            Map.entry(MBT_TWIN_CANNON_SHELL.id(), MBT_TWIN_CANNON_SHELL),
+            Map.entry(MBT_SIEGE_SHOCK_SHELL.id(), MBT_SIEGE_SHOCK_SHELL)
     );
 
     public static ShellStats byId(String id) {
