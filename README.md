@@ -61,6 +61,5 @@ Windows 下也可直接双击根目录的 `Start-VillagerWarfare.bat` 启动测�
 
 - [AGENTS.md](AGENTS.md) — 武装实体坐标系、双端同步、骨骼覆写与后坐层级强制开发规范
 - [CHANGELOG.md](CHANGELOG.md) — 项目版本与每日开发改动日志
-- [docs/PLAN.md](docs/PLAN.md) — 整体单位规划与技术架构设计
 - [docs/TODO.md](docs/TODO.md) — 团队待办任务清单与重装机甲生态扩展规划
 - [docs/DEV_PLAYTEST_AGENT.md](docs/DEV_PLAYTEST_AGENT.md) — 开发环境自动化控制与视觉测试接口说明
