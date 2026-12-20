@@ -2,8 +2,8 @@ package com.villagerwarfare.combat;
 
 import com.villagerwarfare.config.ModServerConfig;
 import com.villagerwarfare.entity.common.IFactionUnit;
+import com.villagerwarfare.network.S2CExplosionVfxPayload;
 import com.villagerwarfare.registry.ModDamageTypes;
-import com.villagerwarfare.registry.ModParticles;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -18,6 +18,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.entity.PartEntity;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -80,24 +82,36 @@ public final class CustomExplosion {
             @Nullable WeaponDamageProfile damageProfile,
             boolean allowBlockDamage
     ) {
+        byte defaultStyle = radius >= 4.5F
+                ? S2CExplosionVfxPayload.STYLE_HEAVY_ARTILLERY
+                : S2CExplosionVfxPayload.STYLE_STANDARD_HE;
+        explode(level, directSource, owner, center, radius, maxDamage, knockbackStrength,
+                damageTypeKey, excludedRootId, damageProfile, allowBlockDamage, defaultStyle);
+    }
+
+    public static void explode(
+            ServerLevel level,
+            @Nullable Entity directSource,
+            @Nullable Entity owner,
+            Vec3 center,
+            float radius,
+            float maxDamage,
+            float knockbackStrength,
+            ResourceKey<DamageType> damageTypeKey,
+            int excludedRootId,
+            @Nullable WeaponDamageProfile damageProfile,
+            boolean allowBlockDamage,
+            byte vfxStyle
+    ) {
         if (radius <= 0.0F) {
             return;
         }
 
-        if (allowBlockDamage && ModServerConfig.EXPLOSION_BLOCK_DAMAGE.get()) {
+        boolean vanillaExplode = allowBlockDamage && ModServerConfig.EXPLOSION_BLOCK_DAMAGE.get();
+        if (vanillaExplode) {
             level.explode(directSource, center.x, center.y, center.z, radius * 0.75F, Level.ExplosionInteraction.MOB);
-        } else {
-            level.playSound(
-                    null,
-                    center.x,
-                    center.y,
-                    center.z,
-                    SoundEvents.GENERIC_EXPLODE.value(),
-                    SoundSource.HOSTILE,
-                    Math.min(4.0F, 1.4F + radius * 0.35F),
-                    0.85F + level.random.nextFloat() * 0.25F
-            );
         }
+        playLayeredDetonationSound(level, center, radius, vfxStyle, vanillaExplode);
 
         double damageScale = ModServerConfig.GLOBAL_DAMAGE_MULTIPLIER.get();
         AABB box = new AABB(center, center).inflate(radius);
@@ -113,11 +127,7 @@ public final class CustomExplosion {
             if (!damagedRoots.add(root.getId())) {
                 continue;
             }
-            AABB bb = root.getBoundingBox();
-            double closestX = Mth.clamp(center.x, bb.minX, bb.maxX);
-            double closestY = Mth.clamp(center.y, bb.minY, bb.maxY);
-            double closestZ = Mth.clamp(center.z, bb.minZ, bb.maxZ);
-            double dist = center.distanceTo(new Vec3(closestX, closestY, closestZ));
+            double dist = computeClosestDistanceToEntity(center, root);
             if (dist > radius) {
                 continue;
             }
@@ -139,10 +149,80 @@ public final class CustomExplosion {
             }
         }
 
-        int smokeCount = Math.min(36, Math.max(8, (int) (radius * 7)));
-        level.sendParticles(ModParticles.MUZZLE_FLASH.get(), center.x, center.y + 0.15D, center.z, 2, radius * 0.12D, radius * 0.12D, radius * 0.12D, 0.02D);
-        level.sendParticles(ModParticles.VOXEL_SMOKE.get(), center.x, center.y + 0.2D, center.z, smokeCount, radius * 0.35D, radius * 0.25D, radius * 0.35D, 0.08D);
-        level.sendParticles(ModParticles.VOXEL_DEBRIS.get(), center.x, center.y + 0.2D, center.z, smokeCount, radius * 0.3D, radius * 0.2D, radius * 0.3D, 0.22D);
+        PacketDistributor.sendToPlayersNear(
+                level,
+                null,
+                center.x,
+                center.y,
+                center.z,
+                160.0D,
+                new S2CExplosionVfxPayload(center.x, center.y, center.z, radius, vfxStyle)
+        );
+    }
+
+    private static void playLayeredDetonationSound(
+            ServerLevel level,
+            Vec3 center,
+            float radius,
+            byte vfxStyle,
+            boolean alreadyPlayedVanillaExplode
+    ) {
+        if (vfxStyle == S2CExplosionVfxPayload.STYLE_PULSE_SIEGE_SHOCK) {
+            if (!alreadyPlayedVanillaExplode) {
+                level.playSound(null, center.x, center.y, center.z,
+                        SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE,
+                        4.0F, 0.46F + level.random.nextFloat() * 0.08F);
+            }
+            level.playSound(null, center.x, center.y, center.z,
+                    SoundEvents.FIREWORK_ROCKET_LARGE_BLAST, SoundSource.HOSTILE,
+                    3.8F, 0.40F + level.random.nextFloat() * 0.06F);
+            level.playSound(null, center.x, center.y, center.z,
+                    SoundEvents.WARDEN_SONIC_BOOM, SoundSource.HOSTILE,
+                    1.6F, 1.32F + level.random.nextFloat() * 0.10F);
+            level.playSound(null, center.x, center.y, center.z,
+                    SoundEvents.ANVIL_LAND, SoundSource.HOSTILE,
+                    1.2F, 0.42F + level.random.nextFloat() * 0.06F);
+        } else if (vfxStyle == S2CExplosionVfxPayload.STYLE_HEAVY_ARTILLERY) {
+            if (!alreadyPlayedVanillaExplode) {
+                level.playSound(null, center.x, center.y, center.z,
+                        SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE,
+                        4.0F, 0.54F + level.random.nextFloat() * 0.10F);
+            }
+            level.playSound(null, center.x, center.y, center.z,
+                    SoundEvents.FIREWORK_ROCKET_LARGE_BLAST, SoundSource.HOSTILE,
+                    3.2F, 0.46F + level.random.nextFloat() * 0.08F);
+            level.playSound(null, center.x, center.y, center.z,
+                    SoundEvents.WITHER_BREAK_BLOCK, SoundSource.HOSTILE,
+                    1.3F, 0.52F + level.random.nextFloat() * 0.08F);
+        } else {
+            if (!alreadyPlayedVanillaExplode) {
+                level.playSound(null, center.x, center.y, center.z,
+                        SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE,
+                        Math.min(3.2F, 1.8F + radius * 0.35F), 0.76F + level.random.nextFloat() * 0.16F);
+            }
+            level.playSound(null, center.x, center.y, center.z,
+                    SoundEvents.FIREWORK_ROCKET_LARGE_BLAST, SoundSource.HOSTILE,
+                    Math.min(2.2F, 0.9F + radius * 0.30F), 0.70F + level.random.nextFloat() * 0.12F);
+        }
+    }
+
+    private static double computeClosestDistanceToEntity(Vec3 center, Entity root) {
+        double best = distanceToAabb(center, root.getBoundingBox());
+        if (root.isMultipartEntity() && root.getParts() != null) {
+            for (PartEntity<?> part : root.getParts()) {
+                if (part != null && part.isPickable()) {
+                    best = Math.min(best, distanceToAabb(center, part.getBoundingBox()));
+                }
+            }
+        }
+        return best;
+    }
+
+    private static double distanceToAabb(Vec3 point, AABB bb) {
+        double closestX = Mth.clamp(point.x, bb.minX, bb.maxX);
+        double closestY = Mth.clamp(point.y, bb.minY, bb.maxY);
+        double closestZ = Mth.clamp(point.z, bb.minZ, bb.maxZ);
+        return point.distanceTo(new Vec3(closestX, closestY, closestZ));
     }
 
     public static void applyLaunchImpulse(Entity root, Vec3 center, float knockbackStrength, double factor) {

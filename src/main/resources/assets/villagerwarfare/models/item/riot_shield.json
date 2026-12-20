@@ -1,0 +1,15 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "textures": {
+    "particle": "villagerwarfare:item/riot_shield_icon"
+  },
+  "base": {
+    "parent": "villagerwarfare:item/riot_shield_3d"
+  },
+  "perspectives": {
+    "gui": {
+      "parent": "villagerwarfare:item/riot_shield_icon"
+    }
+  }
+}

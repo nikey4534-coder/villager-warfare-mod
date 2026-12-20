@@ -95,6 +95,12 @@ def _apply_easing(t: float, name: str) -> float:
         return 1.0 - (1.0 - t) * (1.0 - t)
     if name == "easeOutCubic":
         return 1.0 - (1.0 - t) ** 3
+    if name == "easeInOutCubic":
+        return 4.0 * t * t * t if t < 0.5 else 1.0 - ((-2.0 * t + 2.0) ** 3) * 0.5
+    if name == "easeInQuart":
+        return t ** 4
+    if name == "easeOutQuart":
+        return 1.0 - (1.0 - t) ** 4
     return t
 
 
@@ -434,7 +440,7 @@ def report_bounds(label: str, verts: np.ndarray, bone_names: List[str]) -> None:
         f"Y=[{p_na[:,1].min():.2f},{p_na[:,1].max():.2f}] Z=[{p_na[:,2].min():.1f},{p_na[:,2].max():.1f}]"
     )
     print(f"  (with antennas) Y_max={yb.max():.1f}px ({yb.max()/16:.2f}b)")
-    for key in ("track_fl_tread", "track_fr_tread", "track_rl_tread", "track_rr_tread", "belly_anchor_pad"):
+    for key in ("track_fl_tread", "track_fr_tread", "track_rl_tread", "track_rr_tread", "belly_anchor_pad", "side_leg_pad_l", "side_leg_pad_r"):
         ki = [i for i, b in enumerate(bone_names) if key in b]
         if ki:
             kp = verts[ki].reshape(-1, 3)
@@ -477,19 +483,36 @@ def main() -> None:
     )
     anims = json.loads((ASSETS / "animations/entity/main_battle_tank.animation.json").read_text(encoding="utf-8"))
 
+    # Contract check: programmatic aim bones must have ZERO keyframes in all animations (AGENTS.md §3/§4)
+    forbidden = ("turret_yaw", "commander_sight_yaw", "twin_gun_pitch", "siege_cannon_pitch")
+    for anim_name, ad in anims["animations"].items():
+        for fb in forbidden:
+            if fb in ad.get("bones", {}):
+                raise RuntimeError(f"Forbidden keyframe on programmatic aim bone '{fb}' in {anim_name}")
+
     pose_tank = sample_animation(anims, "animation.main_battle_tank.idle", 0.0)
-    pose_mid = sample_animation(anims, "animation.main_battle_tank.deploy", 0.55)
-    pose_mid2 = sample_animation(anims, "animation.main_battle_tank.deploy", 1.15)
-    pose_siege = sample_animation(anims, "animation.main_battle_tank.deploy", 1.5)
+    pose_mid = sample_animation(anims, "animation.main_battle_tank.deploy", 0.85)
+    pose_slam = sample_animation(anims, "animation.main_battle_tank.deploy", 1.20)
+    pose_mid2 = sample_animation(anims, "animation.main_battle_tank.deploy", 1.25)
+    pose_thud = sample_animation(anims, "animation.main_battle_tank.deploy", 1.88)
+    pose_siege = sample_animation(anims, "animation.main_battle_tank.deploy", 2.0)
+    pose_undep_end = sample_animation(anims, "animation.main_battle_tank.undeploy", 1.6)
 
     vt, nt, uvt, bt = mbt.build_triangles(pose_tank)
     vm, nm, uvm, bm = mbt.build_triangles(pose_mid)
+    vslm, nslm, uvslm, bslm = mbt.build_triangles(pose_slam)
     vm2, nm2, uvm2, bm2 = mbt.build_triangles(pose_mid2)
+    vthd, nthd, uvthd, bthd = mbt.build_triangles(pose_thud)
     vs, ns, uvs, bs = mbt.build_triangles(pose_siege)
+    vue, nue, uvue, bue = mbt.build_triangles(pose_undep_end)
 
     report_bounds("TANK MODE", vt, bt)
-    report_bounds("MID DEPLOY t=0.55s", vm, bm)
-    report_bounds("SIEGE MODE", vs, bs)
+    report_bounds("MID DEPLOY t=0.85s", vm, bm)
+    report_bounds("SLAM PEAK t=1.20s", vslm, bslm)
+    report_bounds("MID DEPLOY t=1.25s", vm2, bm2)
+    report_bounds("CANNON THUD t=1.88s", vthd, bthd)
+    report_bounds("SIEGE MODE t=2.00s", vs, bs)
+    report_bounds("UNDEPLOY END t=1.60s", vue, bue)
 
     # 1. Tank Mode 4-view orthographic sheet
     pw, ph = 520, 400
@@ -515,7 +538,7 @@ def main() -> None:
     hero_panels = [
         ("TANK 3/4 FRONT-LEFT", rasterize([(mbt, vt, nt, uvt)], hw, hh, (-175, 92, -205), (0, 32, 0), fov_deg=34)),
         ("SIEGE 3/4 FRONT-LEFT", rasterize([(mbt, vs, ns, uvs)], hw, hh, (-195, 102, -225), (0, 38, 0), fov_deg=34)),
-        ("DEPLOY t=0.55s (TRACKS)", rasterize([(mbt, vm, nm, uvm)], hw, hh, (-190, 125, -210), (0, 30, 0), fov_deg=34)),
+        ("DEPLOY t=0.85s (TRACKS)", rasterize([(mbt, vm, nm, uvm)], hw, hh, (-190, 125, -210), (0, 30, 0), fov_deg=34)),
         ("SIEGE 3/4 REAR-RIGHT", rasterize([(mbt, vs, ns, uvs)], hw, hh, (195, 105, 225), (0, 38, 0), fov_deg=34)),
     ]
     compose_sheet("MBT — 3/4 Perspective Hero Views (Exact GeckoLib 4.9.5 Transform)", hero_panels, cols=2).save(out_dir / "mbt_hero_3q.png")
@@ -536,6 +559,23 @@ def main() -> None:
         ("MOVE t=0.1s (TREAD B + ROT)", rasterize([(mbt, vmv1, nmv1, uvmv1)], cw, ch, (-130, 14, -44), (-34, 11, -44), ortho_half_h=24, draw_ground_y0=True)),
     ]
     compose_sheet("MBT — Detail Close-Ups & Track Rolling Check", closeup_panels, cols=2).save(out_dir / "mbt_closeup.png")
+
+    # 4b. 6-Stage Real Deploy Choreography Sheet (proving slide-out -> 282° flip -> retract flush -> spade slam!)
+    seq_times = [
+        ("1. t=0.00s STOWED (0°)", 0.00),
+        ("2. t=0.58s SLIDE OUT + FLIP UP", 0.58),
+        ("3. t=0.76s VAULT OVER (~180°)", 0.76),
+        ("4. t=0.94s 282° FLIP COMPLETE", 0.94),
+        ("5. t=1.20s RETRACT FLUSH + SLAM", 1.20),
+        ("6. t=2.00s SIEGE ARMED (FLUSH)", 2.00),
+    ]
+    sw, sh = 500, 360
+    seq_panels = []
+    for lbl, ts in seq_times:
+        p = sample_animation(anims, "animation.main_battle_tank.deploy", ts)
+        vp, np_, uvp, _ = mbt.build_triangles(p)
+        seq_panels.append((lbl, rasterize([(mbt, vp, np_, uvp)], sw, sh, (-188, 98, -214), (0, 34, 0), fov_deg=34, draw_ground_y0=True)))
+    compose_sheet("MBT — 6-Stage Real Deploy Sequence (282° Flip + Flush-Retract Lock)", seq_panels, cols=3).save(out_dir / "mbt_deploy_sequence.png")
 
     # 5. Scale lineup against actual heavy_mech and bastion_mech .geo.json
     # Camera at Z=-600 looking toward +Z -> screen-right is -X_g, screen-left is +X_g

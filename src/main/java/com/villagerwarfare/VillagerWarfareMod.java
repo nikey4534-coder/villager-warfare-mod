@@ -53,10 +53,14 @@ public final class VillagerWarfareMod {
         NeoForge.EVENT_BUS.addListener(com.villagerwarfare.combat.ControlTenacityHelper::onEntityTickPost);
         NeoForge.EVENT_BUS.addListener(com.villagerwarfare.combat.ControlTenacityHelper::onEntityLeaveLevel);
         NeoForge.EVENT_BUS.addListener(com.villagerwarfare.combat.ShieldFieldHelper::onLivingIncomingDamage);
+        NeoForge.EVENT_BUS.addListener(com.villagerwarfare.item.BallisticRiotShieldItem::onLivingIncomingDamage);
+        NeoForge.EVENT_BUS.addListener(com.villagerwarfare.entity.vehicle.MainBattleTankEntity::onLivingIncomingDamage);
+        NeoForge.EVENT_BUS.addListener(com.villagerwarfare.item.BallisticRiotShieldItem::onPlayerLoggedOut);
         NeoForge.EVENT_BUS.addListener(com.villagerwarfare.combat.ArmorShredHelper::onEntityInteract);
         NeoForge.EVENT_BUS.addListener(CampaignCommands::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(CampaignMissionManager::onServerTick);
         NeoForge.EVENT_BUS.addListener(CampaignMissionManager::onFinalizeSpawn);
+        NeoForge.EVENT_BUS.addListener(CampaignMissionManager::onEntityJoinLevel);
         NeoForge.EVENT_BUS.addListener(CampaignMissionManager::onBlockBreak);
         NeoForge.EVENT_BUS.addListener(CampaignMissionManager::onProjectileImpact);
         NeoForge.EVENT_BUS.addListener(CampaignMissionManager::onLivingDeath);

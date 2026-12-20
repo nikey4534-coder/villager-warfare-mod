@@ -149,11 +149,11 @@ public record ShellStats(
             .build();
 
     /**
-     * [步枪] 玩家制式突击步枪（腰射）：500 RPM、单发 1.5、射程 150 格、高腰射扩散（14.0°）。
+     * [步枪] 玩家制式突击步枪（腰射）：500 RPM、单发 3.75、射程 150 格、高腰射扩散（14.0°）。
      */
     public static final ShellStats ASSAULT_RIFLE_HIP = new ShellStats(
             "assault_rifle_hip",
-            1.5F,
+            3.75F,
             150.0D,
             0.0D,
             1.0D,
@@ -174,7 +174,7 @@ public record ShellStats(
      */
     public static final ShellStats ASSAULT_RIFLE_ADS = new ShellStats(
             "assault_rifle_ads",
-            1.5F,
+            3.75F,
             150.0D,
             0.0D,
             1.0D,
@@ -544,11 +544,11 @@ public record ShellStats(
     );
 
     /**
-     * [载] 主战坦克机动形态 · 双联装主炮高爆穿甲弹：中距离交替直击与压制（对重甲/建筑 ×1.35）。
+     * [载] 主战坦克机动形态 · 双联装主炮高爆穿甲弹：中距离交替直击与压制（20 直击，对重甲/建筑 ×1.35）。
      */
     public static final ShellStats MBT_TWIN_CANNON_SHELL = new ShellStats(
             "mbt_twin_cannon_shell",
-            14.0F,
+            20.0F,
             3.10D,
             0.018D,
             0.996D,
@@ -571,11 +571,11 @@ public record ShellStats(
     );
 
     /**
-     * [载] 主战坦克架设形态 · 180mm 重型脉冲攻城炮：超远距高抛震荡重弹（54 伤 + 7.8 格大范围爆破，特攻建筑/重甲/巨型/盾卫）。
+     * [载] 主战坦克架设形态 · 180mm 重型脉冲攻城炮：超远距高抛震荡重弹（64 伤 + 7.8 格大范围爆破，特攻建筑/重甲/巨型/盾卫）。
      */
     public static final ShellStats MBT_SIEGE_SHOCK_SHELL = new ShellStats(
             "mbt_siege_shock_shell",
-            54.0F,
+            64.0F,
             2.75D,
             0.036D,
             0.995D,

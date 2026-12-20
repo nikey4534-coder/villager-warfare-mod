@@ -2,6 +2,7 @@ package com.villagerwarfare.registry;
 
 import com.villagerwarfare.VillagerWarfareMod;
 import com.villagerwarfare.item.AssaultRifleItem;
+import com.villagerwarfare.item.BallisticRiotShieldItem;
 import com.villagerwarfare.item.MilitaryStructureSpawnEggItem;
 import com.villagerwarfare.item.TacticalBatonItem;
 import com.villagerwarfare.item.attachment.AttachmentType;
@@ -27,6 +28,16 @@ public final class ModItems {
     public static final DeferredItem<AssaultRifleItem> ASSAULT_RIFLE = ITEMS.register(
             "assault_rifle",
             () -> new AssaultRifleItem(new Item.Properties().stacksTo(1).rarity(Rarity.RARE))
+    );
+
+    public static final DeferredItem<BallisticRiotShieldItem> RIOT_SHIELD = ITEMS.register(
+            "riot_shield",
+            () -> new BallisticRiotShieldItem(
+                    new Item.Properties()
+                            .stacksTo(1)
+                            .rarity(Rarity.UNCOMMON)
+                            .attributes(BallisticRiotShieldItem.createHeldAttributes())
+            )
     );
 
     public static final DeferredItem<WeaponAttachmentItem> SUPPRESSOR = ITEMS.register(

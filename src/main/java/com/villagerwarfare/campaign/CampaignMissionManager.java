@@ -4,6 +4,8 @@ import com.villagerwarfare.VillagerWarfareMod;
 import com.villagerwarfare.combat.CustomExplosion;
 import com.villagerwarfare.entity.common.Faction;
 import com.villagerwarfare.entity.infantry.AbstractInfantryEntity;
+import com.villagerwarfare.item.AssaultRifleItem;
+import com.villagerwarfare.item.attachment.AttachmentType;
 import com.villagerwarfare.registry.ModAttachments;
 import com.villagerwarfare.registry.ModDamageTypes;
 import com.villagerwarfare.registry.ModEntities;
@@ -43,11 +45,15 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
+import net.minecraft.world.entity.ai.goal.RangedCrossbowAttackGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Evoker;
 import net.minecraft.world.entity.monster.Pillager;
+import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.entity.monster.Vindicator;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.raid.Raider;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -68,6 +74,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.neoforged.neoforge.event.entity.living.FinalizeSpawnEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -85,6 +92,7 @@ public final class CampaignMissionManager {
     public static final String TAG_ALLY = "vw_mission_ally";
     public static final String TAG_ENEMY = "vw_mission_enemy";
     public static final String TAG_HOSTAGE = "vw_mission_hostage";
+    private static final String TAG_RUN_PREFIX = "vw_mission_run_";
 
     private static final String WAVE_CHECKPOINT = "checkpoint";
     private static final String WAVE_SQUARE = "square";
@@ -100,8 +108,11 @@ public final class CampaignMissionManager {
     private static final String KEY_PHASE_WARDEN = "campaign.villagerwarfare.phase.warden";
 
     private static final double BARREL_CHAIN_RADIUS_SQR = 16.0D;
-    private static final double WARDEN_MAX_HEALTH = 60.0D;
-    private static final float WARDEN_BARRACKS_HP_THRESHOLD = 30.0F;
+    private static final double ENEMY_FOLLOW_RANGE = 32.0D;
+    private static final double ENEMY_VERTICAL_SEARCH = 16.0D;
+    private static final double WAVE_ALERT_RADIUS_SQR = 36.0D * 36.0D;
+    private static final double WARDEN_MAX_HEALTH = 90.0D;
+    private static final float WARDEN_BARRACKS_HP_THRESHOLD = 54.0F;
 
     private static final Map<UUID, ReturnPoint> RETURN_POINTS = new HashMap<>();
 
@@ -126,6 +137,7 @@ public final class CampaignMissionManager {
     }
 
     private static final class ActiveMission {
+        final String runTag;
         final MissionDefinition definition;
         final BlockPos origin;
         final UUID commanderUuid;
@@ -160,6 +172,7 @@ public final class CampaignMissionManager {
                 int totalHostages,
                 int totalTotems
         ) {
+            this.runTag = TAG_RUN_PREFIX + UUID.randomUUID();
             this.definition = definition;
             this.origin = origin;
             this.commanderUuid = commanderUuid;
@@ -207,6 +220,7 @@ public final class CampaignMissionManager {
         }
 
         stopMission(server);
+        sweepStaleCampaignEntities(campaignLevel, null);
 
         if (!CampaignDimension.isCampaignLevel(player.serverLevel())) {
             RETURN_POINTS.put(
@@ -236,15 +250,6 @@ public final class CampaignMissionManager {
         player.clearFire();
         player.resetFallDistance();
 
-        Vec3 spawnPos = definition.playerSpawn != null
-                ? definition.toWorldVec(origin, definition.playerSpawn.x, definition.playerSpawn.y, definition.playerSpawn.z)
-                : Vec3.atBottomCenterOf(origin.offset(8, definition.groundYOffset + 1, 58));
-        float spawnYaw = definition.playerSpawn != null ? definition.playerSpawn.yaw : 0.0F;
-        player.teleportTo(campaignLevel, spawnPos.x, spawnPos.y, spawnPos.z, spawnYaw, 0.0F);
-        player.resetFallDistance();
-
-        ensureStarterLoadout(player);
-
         int totalHostages = countConfiguredHostages(definition);
         int totalTotems = definition.totems != null ? definition.totems.size() : 0;
         ActiveMission mission = new ActiveMission(
@@ -255,7 +260,19 @@ public final class CampaignMissionManager {
                 totalHostages,
                 totalTotems
         );
+        // Set activeMission BEFORE teleporting or spawning so EntityJoinLevelEvent rejects stale
+        // disk-loaded entities from earlier runs while allowing entities stamped with mission.runTag.
+        activeMission = mission;
         mission.bossBar.addPlayer(player);
+
+        Vec3 spawnPos = definition.playerSpawn != null
+                ? definition.toWorldVec(origin, definition.playerSpawn.x, definition.playerSpawn.y, definition.playerSpawn.z)
+                : Vec3.atBottomCenterOf(origin.offset(8, definition.groundYOffset + 1, 58));
+        float spawnYaw = definition.playerSpawn != null ? definition.playerSpawn.yaw : 0.0F;
+        player.teleportTo(campaignLevel, spawnPos.x, spawnPos.y, spawnPos.z, spawnYaw, 0.0F);
+        player.resetFallDistance();
+
+        ensureStarterLoadout(player);
 
         spawnSquadList(campaignLevel, mission, definition.initialSquad, spawnYaw);
         spawnHostages(campaignLevel, mission);
@@ -264,7 +281,7 @@ public final class CampaignMissionManager {
         placeSupplyCrates(campaignLevel, mission, null);
         spawnWave(campaignLevel, mission, WAVE_CHECKPOINT);
 
-        activeMission = mission;
+        sweepStaleCampaignEntities(campaignLevel, mission.runTag);
         updateBossBar(campaignLevel, mission);
 
         player.sendSystemMessage(
@@ -294,6 +311,7 @@ public final class CampaignMissionManager {
             for (Set<UUID> wave : mission.waveEnemies.values()) {
                 discardTrackedEntities(campaignLevel, wave);
             }
+            sweepStaleCampaignEntities(campaignLevel, null);
         }
         return true;
     }
@@ -304,6 +322,9 @@ public final class CampaignMissionManager {
         }
         if (activeMission != null) {
             activeMission.bossBar.removePlayer(player);
+            if (activeMission.completed && activeMission.commanderUuid.equals(player.getUUID())) {
+                stopMission(server);
+            }
         }
 
         ReturnPoint returnPoint = RETURN_POINTS.remove(player.getUUID());
@@ -335,6 +356,15 @@ public final class CampaignMissionManager {
         );
         player.resetFallDistance();
         return true;
+    }
+
+    public static void tagActiveMissionAlly(Entity entity) {
+        ActiveMission mission = activeMission;
+        if (mission != null && CampaignDimension.isCampaignLevel(entity.level())) {
+            entity.addTag(TAG_ENTITY);
+            entity.addTag(mission.runTag);
+            entity.addTag(TAG_ALLY);
+        }
     }
 
     public static Optional<Component> getStatusComponent(MinecraftServer server) {
@@ -419,12 +449,51 @@ public final class CampaignMissionManager {
         }
     }
 
+    public static void onEntityJoinLevel(EntityJoinLevelEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel serverLevel)
+                || !CampaignDimension.isCampaignLevel(serverLevel)) {
+            return;
+        }
+        Entity entity = event.getEntity();
+        if (entity instanceof Player) {
+            return;
+        }
+        if (entity.getTags().contains(TAG_ENTITY) || (event.loadedFromDisk() && entity instanceof Vex)) {
+            ActiveMission current = activeMission;
+            if (current == null || !entity.getTags().contains(current.runTag)) {
+                event.setCanceled(true);
+            }
+        }
+    }
+
     public static void onServerStopping(ServerStoppingEvent event) {
-        if (activeMission != null) {
-            activeMission.bossBar.removeAllPlayers();
-            activeMission = null;
+        MinecraftServer server = event.getServer();
+        stopMission(server);
+        ServerLevel campaignLevel = server.getLevel(CampaignDimension.KEY);
+        if (campaignLevel != null) {
+            sweepStaleCampaignEntities(campaignLevel, null);
         }
         RETURN_POINTS.clear();
+    }
+
+    private static void sweepStaleCampaignEntities(ServerLevel level, @Nullable String keepRunTag) {
+        List<Entity> toDiscard = new ArrayList<>();
+        for (Entity entity : level.getAllEntities()) {
+            if (entity instanceof Player || entity.isRemoved()) {
+                continue;
+            }
+            boolean isMissionEntity = entity.getTags().contains(TAG_ENTITY);
+            boolean isStaleVex = keepRunTag == null && entity instanceof Vex;
+            if (!isMissionEntity && !isStaleVex) {
+                continue;
+            }
+            if (keepRunTag == null || !entity.getTags().contains(keepRunTag)) {
+                toDiscard.add(entity);
+            }
+        }
+        for (Entity entity : toDiscard) {
+            entity.discard();
+        }
     }
 
     public static void onServerTick(ServerTickEvent.Post event) {
@@ -455,24 +524,25 @@ public final class CampaignMissionManager {
             return;
         }
 
+        sweepStaleCampaignEntities(level, mission.runTag);
         pruneDeadEntities(level, mission.squadUuids);
         for (Set<UUID> wave : mission.waveEnemies.values()) {
             pruneDeadEntities(level, wave);
         }
 
         AABB commanderBox = commander.getBoundingBox();
-        if (!mission.spawnedWaves.contains(WAVE_SQUARE) && isInsideTrigger(mission, WAVE_SQUARE, commanderBox)) {
+        if (!mission.spawnedWaves.contains(WAVE_SQUARE) && isAnyAllyInsideTrigger(level, mission, WAVE_SQUARE, commanderBox)) {
             spawnWave(level, mission, WAVE_SQUARE);
         }
-        if (!mission.spawnedWaves.contains(WAVE_QUARRY) && isInsideTrigger(mission, WAVE_QUARRY, commanderBox)) {
+        if (!mission.spawnedWaves.contains(WAVE_QUARRY) && isAnyAllyInsideTrigger(level, mission, WAVE_QUARRY, commanderBox)) {
             spawnWave(level, mission, WAVE_QUARRY);
         }
-        if (!mission.spawnedWaves.contains(WAVE_CAMP_OUTER) && isInsideTrigger(mission, WAVE_CAMP_OUTER, commanderBox)) {
+        if (!mission.spawnedWaves.contains(WAVE_CAMP_OUTER) && isAnyAllyInsideTrigger(level, mission, WAVE_CAMP_OUTER, commanderBox)) {
             spawnWave(level, mission, WAVE_CAMP_OUTER);
         }
         if (!mission.spawnedWaves.contains(WAVE_CAMP_INNER)
-                && (isInsideTrigger(mission, WAVE_CAMP_INNER, commanderBox)
-                || (mission.spawnedWaves.contains(WAVE_CAMP_OUTER) && getWaveAliveCount(mission, WAVE_CAMP_OUTER) <= 3))) {
+                && (isAnyAllyInsideTrigger(level, mission, WAVE_CAMP_INNER, commanderBox)
+                || (mission.spawnedWaves.contains(WAVE_CAMP_OUTER) && getWaveAliveCount(mission, WAVE_CAMP_OUTER) <= 4))) {
             // Ensure campOuter is also spawned if the player flanked straight into campInner.
             if (!mission.spawnedWaves.contains(WAVE_CAMP_OUTER)) {
                 spawnWave(level, mission, WAVE_CAMP_OUTER);
@@ -481,7 +551,7 @@ public final class CampaignMissionManager {
         }
         if (!mission.spawnedWaves.contains(WAVE_CAMP_BARRACKS)
                 && mission.spawnedWaves.contains(WAVE_CAMP_INNER)
-                && ((mission.spawnedWaves.contains(WAVE_CAMP_OUTER) && getWaveAliveCount(mission, WAVE_CAMP_OUTER) <= 2)
+                && ((mission.spawnedWaves.contains(WAVE_CAMP_OUTER) && getWaveAliveCount(mission, WAVE_CAMP_OUTER) <= 3)
                 || isWardenBelowHealth(level, mission, WARDEN_BARRACKS_HP_THRESHOLD))) {
             openDoorGroup(level, mission, "barracks");
             spawnWave(level, mission, WAVE_CAMP_BARRACKS);
@@ -489,6 +559,8 @@ public final class CampaignMissionManager {
                     Component.translatable("campaign.villagerwarfare.barracks_alert").withStyle(ChatFormatting.RED)
             );
         }
+
+        propagateWaveAlerts(level, mission);
 
         if (mission.spawnedWaves.contains(WAVE_SQUARE)
                 && getWaveAliveCount(mission, WAVE_SQUARE) == 0
@@ -711,8 +783,20 @@ public final class CampaignMissionManager {
     }
 
     private static void ensureStarterLoadout(ServerPlayer player) {
-        if (!player.getInventory().contains(stack -> stack.is(ModItems.ASSAULT_RIFLE.get()))) {
+        boolean hasRifle = false;
+        ItemStack holoSight = new ItemStack(ModItems.HOLO_SIGHT.get());
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = player.getInventory().getItem(i);
+            if (stack.is(ModItems.ASSAULT_RIFLE.get())) {
+                hasRifle = true;
+                if (!AssaultRifleItem.hasOpticEquipped(stack)) {
+                    ModItems.ASSAULT_RIFLE.get().setInstalledAttachment(stack, AttachmentType.OPTIC, holoSight.copy());
+                }
+            }
+        }
+        if (!hasRifle) {
             ItemStack rifle = new ItemStack(ModItems.ASSAULT_RIFLE.get());
+            ModItems.ASSAULT_RIFLE.get().setInstalledAttachment(rifle, AttachmentType.OPTIC, holoSight.copy());
             if (!player.getInventory().add(rifle)) {
                 player.drop(rifle, false);
             }
@@ -757,6 +841,7 @@ public final class CampaignMissionManager {
             unit.setYBodyRot(yaw);
             unit.setFaction(Faction.EMERALD);
             unit.addTag(TAG_ENTITY);
+            unit.addTag(mission.runTag);
             unit.addTag(TAG_ALLY);
             unit.assignCommander(mission.commanderUuid);
             unit.setSquadFollow();
@@ -789,6 +874,7 @@ public final class CampaignMissionManager {
                 villager.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
                 villager.setData(ModAttachments.FACTION, Faction.EMERALD);
                 villager.addTag(TAG_ENTITY);
+                villager.addTag(mission.runTag);
                 villager.addTag(TAG_HOSTAGE);
                 villager.setNoAi(true);
                 villager.setInvulnerable(true);
@@ -903,7 +989,8 @@ public final class CampaignMissionManager {
         if (spec == null || spec.kind == null) {
             return null;
         }
-        Mob mob = createConfiguredEnemy(level, mission, spec.kind.trim().toLowerCase(Locale.ROOT));
+        String kind = spec.kind.trim().toLowerCase(Locale.ROOT);
+        Mob mob = createConfiguredEnemy(level, mission, kind);
         if (mob == null) {
             return null;
         }
@@ -911,14 +998,167 @@ public final class CampaignMissionManager {
         MissionStructureLoader.ensureChunkLoaded(level, BlockPos.containing(pos));
         mob.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
         mob.addTag(TAG_ENTITY);
+        mob.addTag(mission.runTag);
         mob.addTag(TAG_ENEMY);
         mob.setPersistenceRequired();
         if (mob instanceof Raider raider) {
             raider.setCanJoinRaid(false);
             raider.setPatrolLeader(false);
         }
-        mob.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(mob, AbstractInfantryEntity.class, true));
+        configureEnemyAi(mob, kind, spec.holdPosition, pos);
         return level.addFreshEntity(mob) ? mob : null;
+    }
+
+    private static void configureEnemyAi(Mob mob, String kind, boolean holdPosition, Vec3 spawnPos) {
+        setBaseAttribute(mob, Attributes.FOLLOW_RANGE, ENEMY_FOLLOW_RANGE);
+
+        // Replace vanilla NearestAttackableTargetGoal (±4Y vertical box and unblocked targeting of invulnerable hostages)
+        // with full 32x16x32 vertical-aware targeting matching ShotgunVillagerEntity / FactionNearestTargetGoal.
+        mob.targetSelector.removeAllGoals(goal -> goal instanceof NearestAttackableTargetGoal<?>);
+        mob.targetSelector.addGoal(2, new VerticalTargetGoal<>(mob, AbstractInfantryEntity.class));
+        mob.targetSelector.addGoal(2, new VerticalTargetGoal<>(mob, Player.class));
+
+        if (holdPosition) {
+            mob.goalSelector.removeAllGoals(goal -> goal instanceof RandomStrollGoal);
+        }
+
+        if (mob instanceof Pillager pillager) {
+            pillager.goalSelector.removeAllGoals(
+                    goal -> goal instanceof RangedCrossbowAttackGoal<?>
+                            || "HoldGroundAttackGoal".equals(goal.getClass().getSimpleName())
+            );
+            boolean isElite = kind.equals("pillager_elite_chain") || kind.equals("pillager_elite_iron");
+            boolean isMultishot = kind.equals("pillager_multishot");
+            boolean isLeader = kind.equals("pillager_leader");
+
+            float attackRadius = (holdPosition || isElite) ? 28.0F : 22.0F;
+            float velocity = isElite
+                    ? (kind.equals("pillager_elite_iron") ? 2.65F : 2.60F)
+                    : (isMultishot ? 2.45F : (isLeader ? 2.50F : 2.40F));
+            double baseDamage = switch (kind) {
+                case "pillager_elite_iron" -> 4.0D;   // ~10-11 dmg/bolt at v=2.65
+                case "pillager_elite_chain", "pillager_leader" -> 3.6D; // ~9 dmg/bolt
+                case "pillager_multishot" -> 3.4D;    // ~8 dmg x 3 bolts
+                default -> 3.2D;                      // ~7-8 dmg/bolt (vs vanilla ~3-4)
+            };
+            float inaccuracy = switch (kind) {
+                case "pillager_elite_iron" -> 2.0F;
+                case "pillager_elite_chain" -> 2.2F;
+                case "pillager_leader" -> 2.8F;
+                case "pillager_multishot" -> 3.0F;
+                default -> 3.2F;
+            };
+            int minCd = isElite ? 8 : (isLeader ? 10 : 12);
+            int maxCd = isElite ? 16 : (isLeader ? 18 : 22);
+
+            pillager.goalSelector.addGoal(
+                    2,
+                    new CampaignCrossbowAttackGoal(
+                            pillager,
+                            1.05D,
+                            attackRadius,
+                            holdPosition,
+                            spawnPos,
+                            velocity,
+                            baseDamage,
+                            inaccuracy,
+                            minCd,
+                            maxCd,
+                            isMultishot
+                    )
+            );
+        }
+    }
+
+    private static void propagateWaveAlerts(ServerLevel level, ActiveMission mission) {
+        for (Set<UUID> waveIds : mission.waveEnemies.values()) {
+            if (waveIds.size() < 2) {
+                continue;
+            }
+            List<Mob> mobs = new ArrayList<>(waveIds.size());
+            List<Mob> engaged = new ArrayList<>();
+            for (UUID id : waveIds) {
+                Entity entity = level.getEntity(id);
+                if (entity instanceof Mob mob && mob.isAlive()) {
+                    mobs.add(mob);
+                    LivingEntity target = mob.getTarget();
+                    if (isValidEnemyCombatTarget(target)) {
+                        engaged.add(mob);
+                    }
+                }
+            }
+            if (engaged.isEmpty() || engaged.size() == mobs.size()) {
+                continue;
+            }
+            for (Mob idle : mobs) {
+                if (isValidEnemyCombatTarget(idle.getTarget())) {
+                    continue;
+                }
+                LivingEntity sharedTarget = null;
+                double bestDistSqr = WAVE_ALERT_RADIUS_SQR;
+                for (Mob ally : engaged) {
+                    double d2 = idle.distanceToSqr(ally);
+                    if (d2 <= bestDistSqr) {
+                        bestDistSqr = d2;
+                        sharedTarget = ally.getTarget();
+                    }
+                }
+                if (sharedTarget != null && idle.distanceToSqr(sharedTarget) <= WAVE_ALERT_RADIUS_SQR) {
+                    idle.setTarget(sharedTarget);
+                }
+            }
+        }
+    }
+
+    private static boolean isValidEnemyCombatTarget(@Nullable LivingEntity target) {
+        if (target == null || !target.isAlive() || target.isSpectator()) {
+            return false;
+        }
+        if (target instanceof Player player && player.isCreative()) {
+            return false;
+        }
+        return target instanceof Player || target instanceof AbstractInfantryEntity;
+    }
+
+    private static boolean isAnyAllyInsideTrigger(
+            ServerLevel level,
+            ActiveMission mission,
+            String triggerKey,
+            AABB commanderBox
+    ) {
+        if (isInsideTrigger(mission, triggerKey, commanderBox)) {
+            return true;
+        }
+        for (UUID squadId : mission.squadUuids) {
+            Entity ally = level.getEntity(squadId);
+            if (ally != null && ally.isAlive() && isInsideTrigger(mission, triggerKey, ally.getBoundingBox())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void setBaseAttribute(Mob mob, Holder<net.minecraft.world.entity.ai.attributes.Attribute> attr, double value) {
+        AttributeInstance instance = mob.getAttribute(attr);
+        if (instance != null) {
+            instance.setBaseValue(value);
+        }
+    }
+
+    private static void setMaxHealth(Mob mob, double maxHp) {
+        setBaseAttribute(mob, Attributes.MAX_HEALTH, maxHp);
+        mob.setHealth((float) maxHp);
+    }
+
+    private static final class VerticalTargetGoal<T extends LivingEntity> extends NearestAttackableTargetGoal<T> {
+        VerticalTargetGoal(Mob mob, Class<T> targetType) {
+            super(mob, targetType, 4, true, false, candidate -> !candidate.getTags().contains(TAG_HOSTAGE));
+        }
+
+        @Override
+        protected AABB getTargetSearchArea(double targetDistance) {
+            return this.mob.getBoundingBox().inflate(targetDistance, ENEMY_VERTICAL_SEARCH, targetDistance);
+        }
     }
 
     @Nullable
@@ -927,6 +1167,7 @@ public final class CampaignMissionManager {
             case "pillager" -> {
                 Pillager mob = EntityType.PILLAGER.create(level);
                 if (mob != null) {
+                    setMaxHealth(mob, 26.0D);
                     equipNoDrop(mob, EquipmentSlot.MAINHAND, new ItemStack(Items.CROSSBOW));
                 }
                 yield mob;
@@ -934,6 +1175,7 @@ public final class CampaignMissionManager {
             case "pillager_leader" -> {
                 Pillager mob = EntityType.PILLAGER.create(level);
                 if (mob != null) {
+                    setMaxHealth(mob, 30.0D);
                     equipNoDrop(mob, EquipmentSlot.MAINHAND, new ItemStack(Items.CROSSBOW));
                     equipNoDrop(mob, EquipmentSlot.CHEST, new ItemStack(Items.CHAINMAIL_CHESTPLATE));
                 }
@@ -942,56 +1184,63 @@ public final class CampaignMissionManager {
             case "pillager_elite_chain" -> {
                 Pillager mob = EntityType.PILLAGER.create(level);
                 if (mob != null) {
+                    setMaxHealth(mob, 28.0D);
                     equipNoDrop(mob, EquipmentSlot.HEAD, new ItemStack(Items.CHAINMAIL_HELMET));
-                    equipNoDrop(mob, EquipmentSlot.MAINHAND, enchanted(level, Items.CROSSBOW, Enchantments.QUICK_CHARGE, 1));
+                    equipNoDrop(mob, EquipmentSlot.CHEST, new ItemStack(Items.CHAINMAIL_CHESTPLATE));
+                    equipNoDrop(mob, EquipmentSlot.MAINHAND, enchanted(level, Items.CROSSBOW, Enchantments.QUICK_CHARGE, 2));
                 }
                 yield mob;
             }
             case "pillager_elite_iron" -> {
                 Pillager mob = EntityType.PILLAGER.create(level);
                 if (mob != null) {
+                    setMaxHealth(mob, 32.0D);
+                    equipNoDrop(mob, EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
                     equipNoDrop(mob, EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
-                    equipNoDrop(mob, EquipmentSlot.MAINHAND, enchanted(level, Items.CROSSBOW, Enchantments.QUICK_CHARGE, 1));
+                    ItemStack crossbow = enchanted(level, Items.CROSSBOW, Enchantments.QUICK_CHARGE, 2);
+                    addEnchantment(level, crossbow, Enchantments.PIERCING, 1);
+                    equipNoDrop(mob, EquipmentSlot.MAINHAND, crossbow);
                 }
                 yield mob;
             }
             case "pillager_multishot" -> {
                 Pillager mob = EntityType.PILLAGER.create(level);
                 if (mob != null) {
+                    setMaxHealth(mob, 34.0D);
                     equipNoDrop(mob, EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
                     equipNoDrop(mob, EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
-                    equipNoDrop(mob, EquipmentSlot.MAINHAND, enchanted(level, Items.CROSSBOW, Enchantments.MULTISHOT, 1));
+                    ItemStack crossbow = enchanted(level, Items.CROSSBOW, Enchantments.MULTISHOT, 1);
+                    addEnchantment(level, crossbow, Enchantments.QUICK_CHARGE, 1);
+                    equipNoDrop(mob, EquipmentSlot.MAINHAND, crossbow);
                 }
                 yield mob;
             }
             case "vindicator" -> {
                 Vindicator mob = EntityType.VINDICATOR.create(level);
                 if (mob != null) {
+                    setMaxHealth(mob, 28.0D);
+                    equipNoDrop(mob, EquipmentSlot.CHEST, new ItemStack(Items.LEATHER_CHESTPLATE));
                     equipNoDrop(mob, EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_AXE));
                 }
                 yield mob;
             }
             case "evoker" -> {
                 Evoker mob = EntityType.EVOKER.create(level);
+                if (mob != null) {
+                    setMaxHealth(mob, 32.0D);
+                }
                 yield mob;
             }
             case "warden_boss" -> {
                 Vindicator mob = EntityType.VINDICATOR.create(level);
                 if (mob != null) {
-                    AttributeInstance maxHealth = mob.getAttribute(Attributes.MAX_HEALTH);
-                    if (maxHealth != null) {
-                        maxHealth.setBaseValue(WARDEN_MAX_HEALTH);
-                    }
-                    mob.setHealth((float) WARDEN_MAX_HEALTH);
-                    AttributeInstance knockbackRes = mob.getAttribute(Attributes.KNOCKBACK_RESISTANCE);
-                    if (knockbackRes != null) {
-                        knockbackRes.setBaseValue(0.4D);
-                    }
+                    setMaxHealth(mob, WARDEN_MAX_HEALTH);
+                    setBaseAttribute(mob, Attributes.KNOCKBACK_RESISTANCE, 0.55D);
                     equipNoDrop(mob, EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
                     equipNoDrop(mob, EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
                     equipNoDrop(mob, EquipmentSlot.LEGS, new ItemStack(Items.IRON_LEGGINGS));
                     equipNoDrop(mob, EquipmentSlot.FEET, new ItemStack(Items.IRON_BOOTS));
-                    equipNoDrop(mob, EquipmentSlot.MAINHAND, enchanted(level, Items.IRON_AXE, Enchantments.SHARPNESS, 1));
+                    equipNoDrop(mob, EquipmentSlot.MAINHAND, enchanted(level, Items.IRON_AXE, Enchantments.SHARPNESS, 2));
                     mob.setCustomName(
                             Component.translatable("campaign.villagerwarfare.warden_name")
                                     .withStyle(ChatFormatting.RED, ChatFormatting.BOLD)
@@ -1010,11 +1259,15 @@ public final class CampaignMissionManager {
 
     private static ItemStack enchanted(ServerLevel level, Item item, ResourceKey<Enchantment> key, int enchantmentLevel) {
         ItemStack stack = new ItemStack(item);
+        addEnchantment(level, stack, key, enchantmentLevel);
+        return stack;
+    }
+
+    private static void addEnchantment(ServerLevel level, ItemStack stack, ResourceKey<Enchantment> key, int enchantmentLevel) {
         Holder<Enchantment> holder = level.registryAccess()
                 .lookupOrThrow(Registries.ENCHANTMENT)
                 .getOrThrow(key);
         stack.enchant(holder, enchantmentLevel);
-        return stack;
     }
 
     private static void equipNoDrop(Mob mob, EquipmentSlot slot, ItemStack stack) {

@@ -49,8 +49,32 @@ public final class TurretBarrelObstacleSolver {
 
     public static boolean isBarrelClear(Level level, Entity turret, float yawDeg, float pitchDeg, BarrelGeometry geom) {
         Vec3 trunnion = computeTrunnionPos(turret, yawDeg, geom);
+        return isBarrelClearFromPivot(
+                level,
+                turret,
+                trunnion,
+                yawDeg,
+                pitchDeg,
+                geom.barrelLengthFromTrunnion(),
+                geom.barrelRadius()
+        );
+    }
+
+    /**
+     * Variant of {@link #isBarrelClear} that accepts an explicit world-space trunnion pivot
+     * (for offset turrets such as the Main Battle Tank whose turret ring sits behind hull center).
+     */
+    public static boolean isBarrelClearFromPivot(
+            Level level,
+            Entity turret,
+            Vec3 trunnion,
+            float yawDeg,
+            float pitchDeg,
+            double barrelLengthFromTrunnion,
+            double barrelRadius
+    ) {
         Vec3 dir = Vec3.directionFromRotation(pitchDeg, yawDeg).normalize();
-        Vec3 muzzle = trunnion.add(dir.scale(geom.barrelLengthFromTrunnion()));
+        Vec3 muzzle = trunnion.add(dir.scale(barrelLengthFromTrunnion));
 
         BlockHitResult clip = level.clip(new ClipContext(
                 trunnion,
@@ -63,13 +87,15 @@ public final class TurretBarrelObstacleSolver {
             return false;
         }
 
-        double r = geom.barrelRadius();
         AABB[] sampleBoxes = new AABB[BARREL_SAMPLE_FRACTIONS.length];
         AABB sweepBox = null;
 
         for (int i = 0; i < BARREL_SAMPLE_FRACTIONS.length; i++) {
-            Vec3 p = trunnion.add(dir.scale(geom.barrelLengthFromTrunnion() * BARREL_SAMPLE_FRACTIONS[i]));
-            AABB sampleBox = new AABB(p.x - r, p.y - r, p.z - r, p.x + r, p.y + r, p.z + r);
+            Vec3 p = trunnion.add(dir.scale(barrelLengthFromTrunnion * BARREL_SAMPLE_FRACTIONS[i]));
+            AABB sampleBox = new AABB(
+                    p.x - barrelRadius, p.y - barrelRadius, p.z - barrelRadius,
+                    p.x + barrelRadius, p.y + barrelRadius, p.z + barrelRadius
+            );
             if (!level.noBlockCollision(turret, sampleBox)) {
                 return false;
             }

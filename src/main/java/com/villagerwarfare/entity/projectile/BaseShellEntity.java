@@ -4,11 +4,13 @@ import com.villagerwarfare.combat.CustomExplosion;
 import com.villagerwarfare.combat.RaycastHelper;
 import com.villagerwarfare.combat.ShieldFieldHelper;
 import com.villagerwarfare.config.ModServerConfig;
+import com.villagerwarfare.network.S2CExplosionVfxPayload;
 import com.villagerwarfare.registry.ModDamageTypes;
 import com.villagerwarfare.registry.ModEntities;
 import com.villagerwarfare.registry.ModParticles;
 import java.util.HashSet;
 import java.util.Set;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -129,8 +131,8 @@ public class BaseShellEntity extends Projectile {
                 this.discard();
                 return;
             }
-        } else if (this.ageTicks % 2 == 0) {
-            this.level().addParticle(ModParticles.VOXEL_SMOKE.get(), pos.x, pos.y, pos.z, 0.0D, 0.01D, 0.0D);
+        } else {
+            this.spawnClientFlightTrail(pos);
         }
 
         this.setPos(nextPos);
@@ -165,7 +167,9 @@ public class BaseShellEntity extends Projectile {
                     this.stats.knockbackStrength(),
                     this.stats.damageType(),
                     hit.rootEntity().getId(),
-                    this.stats.damageProfile()
+                    this.stats.damageProfile(),
+                    true,
+                    this.resolveExplosionVfxStyle()
             );
             this.discard();
             return;
@@ -194,10 +198,42 @@ public class BaseShellEntity extends Projectile {
                     this.stats.knockbackStrength(),
                     this.stats.damageType(),
                     -1,
-                    this.stats.damageProfile()
+                    this.stats.damageProfile(),
+                    true,
+                    this.resolveExplosionVfxStyle()
             );
         } else {
             serverLevel.sendParticles(ModParticles.VOXEL_DEBRIS.get(), hitPos.x, hitPos.y, hitPos.z, 4, 0.08D, 0.08D, 0.08D, 0.12D);
+        }
+    }
+
+    private byte resolveExplosionVfxStyle() {
+        if (ShellStats.MBT_SIEGE_SHOCK_SHELL.id().equals(this.stats.id())) {
+            return S2CExplosionVfxPayload.STYLE_PULSE_SIEGE_SHOCK;
+        }
+        if (this.stats.explosionRadius() >= 4.5F) {
+            return S2CExplosionVfxPayload.STYLE_HEAVY_ARTILLERY;
+        }
+        return S2CExplosionVfxPayload.STYLE_STANDARD_HE;
+    }
+
+    private void spawnClientFlightTrail(Vec3 pos) {
+        float scale = this.getShellScale();
+        int color = this.getTracerColor();
+        if (color == 0x34FFB9 && scale >= 0.20F) {
+            // 180mm Pulse Siege Shock Shell: luminous cyan-emerald plasma + heavy smoke comet trail
+            this.level().addParticle(ParticleTypes.SOUL_FIRE_FLAME, true, pos.x, pos.y, pos.z, 0.0D, 0.01D, 0.0D);
+            this.level().addParticle(ModParticles.VOXEL_SMOKE.get(), true, pos.x, pos.y, pos.z, 0.0D, 0.02D, 0.0D);
+            if ((this.ageTicks & 1) == 0) {
+                this.level().addParticle(ParticleTypes.END_ROD, true, pos.x, pos.y, pos.z, 0.0D, 0.0D, 0.0D);
+            }
+        } else if (scale >= 0.18F) {
+            this.level().addParticle(ModParticles.VOXEL_SMOKE.get(), true, pos.x, pos.y, pos.z, 0.0D, 0.02D, 0.0D);
+            if ((this.ageTicks & 1) == 0) {
+                this.level().addParticle(ParticleTypes.FLAME, true, pos.x, pos.y, pos.z, 0.0D, 0.01D, 0.0D);
+            }
+        } else if (this.ageTicks % 2 == 0) {
+            this.level().addParticle(ModParticles.VOXEL_SMOKE.get(), pos.x, pos.y, pos.z, 0.0D, 0.01D, 0.0D);
         }
     }
 

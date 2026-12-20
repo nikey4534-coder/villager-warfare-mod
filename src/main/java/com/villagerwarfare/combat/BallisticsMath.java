@@ -8,7 +8,16 @@ import net.minecraft.world.phys.Vec3;
  * Shared across cannon turrets, tanks, IFVs, artillery, and naval batteries.
  */
 public final class BallisticsMath {
-    public record AimSolution(float yawDeg, float pitchDeg, double flightTicks) {
+    public record AimSolution(
+            float yawDeg,
+            float pitchDeg,
+            double flightTicks,
+            float unclampedPitchDeg,
+            boolean inPitchLimits
+    ) {
+        public AimSolution(float yawDeg, float pitchDeg, double flightTicks) {
+            this(yawDeg, pitchDeg, flightTicks, pitchDeg, true);
+        }
     }
 
     /**
@@ -52,7 +61,9 @@ public final class BallisticsMath {
 
         if (gravity <= 1.0E-6D || horizDist < 0.5D) {
             float directPitch = (float) (-Mth.atan2(delta.y, Math.max(1.0E-5D, horizDist)) * Mth.RAD_TO_DEG);
-            return new AimSolution(yawDeg, Mth.clamp(directPitch, minPitchDeg, maxPitchDeg), estimatedTicks);
+            float clampedDirect = Mth.clamp(directPitch, minPitchDeg, maxPitchDeg);
+            boolean directInLimits = directPitch >= minPitchDeg && directPitch <= maxPitchDeg;
+            return new AimSolution(yawDeg, clampedDirect, estimatedTicks, directPitch, directInLimits);
         }
 
         // Solve exact vacuum low-arc angle, then refine with discrete tick integration when drag < 1
@@ -81,8 +92,10 @@ public final class BallisticsMath {
         }
 
         // Convert mathematical elevation (+up) to Minecraft pitch (-up, +down)
-        float mcPitchDeg = Mth.clamp((float) (-Math.toDegrees(elevRad)), minPitchDeg, maxPitchDeg);
-        return new AimSolution(yawDeg, mcPitchDeg, estimatedTicks);
+        float rawMcPitchDeg = (float) (-Math.toDegrees(elevRad));
+        float mcPitchDeg = Mth.clamp(rawMcPitchDeg, minPitchDeg, maxPitchDeg);
+        boolean inLimits = disc >= 0.0D && rawMcPitchDeg >= minPitchDeg && rawMcPitchDeg <= maxPitchDeg;
+        return new AimSolution(yawDeg, mcPitchDeg, estimatedTicks, rawMcPitchDeg, inLimits);
     }
 
     private static double simulateYAtHorizDist(

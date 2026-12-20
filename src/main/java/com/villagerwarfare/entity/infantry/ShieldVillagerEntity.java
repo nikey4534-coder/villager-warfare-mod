@@ -116,8 +116,10 @@ public class ShieldVillagerEntity extends AbstractInfantryEntity implements IDyn
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
-        this.goalSelector.addGoal(2, new ShieldCombatGoal(this));
-        this.goalSelector.addGoal(3, new SquadCommandGoal(this));
+        this.goalSelector.addGoal(1, new SquadCommandGoal(this, SquadCommandGoal.PriorityBand.MOVE_TO));
+        this.goalSelector.addGoal(2, new ShieldCombatMoveGoal(this));
+        this.goalSelector.addGoal(2, new ShieldFireControlGoal(this));
+        this.goalSelector.addGoal(3, new SquadCommandGoal(this, SquadCommandGoal.PriorityBand.FOLLOW));
         this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 0.85D));
         this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 8.0F));
         this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
@@ -361,8 +363,13 @@ public class ShieldVillagerEntity extends AbstractInfantryEntity implements IDyn
     }
 
     public boolean fireTacticalPistolAt(LivingEntity target) {
-        if (!(this.level() instanceof ServerLevel serverLevel)
-                || !CombatFacingGuard.isFacingTarget(this, target, CombatFacingGuard.DEFAULT_RANGED_MAX_ANGLE_DEG)) {
+        if (!(this.level() instanceof ServerLevel serverLevel)) {
+            return false;
+        }
+        boolean facingOk = this.hasActiveMoveOrder()
+                ? CombatFacingGuard.isHeadFacingForMovingFire(this, target, 28.0F, 110.0F)
+                : CombatFacingGuard.isFacingTarget(this, target, CombatFacingGuard.DEFAULT_RANGED_MAX_ANGLE_DEG);
+        if (!facingOk) {
             return false;
         }
         Vec3 shoulderPos = new Vec3(this.getX(), this.getY() + 1.38D, this.getZ());
@@ -507,33 +514,130 @@ public class ShieldVillagerEntity extends AbstractInfantryEntity implements IDyn
                 .triggerableAnim("drop_shield", DROP_SHIELD_ANIM));
     }
 
-    private static class ShieldCombatGoal extends Goal {
+    /**
+     * Handles shielded advance / unshielded skirmish positioning only (Flag.MOVE). Immediately yields
+     * movement to {@link SquadCommandGoal} MOVE_TO while {@link ShieldFireControlGoal} keeps firing.
+     */
+    private static class ShieldCombatMoveGoal extends Goal {
         private final ShieldVillagerEntity mob;
-        private int fireCooldown = 10;
-        private int bashCooldown = 0;
         private int strafeTicks = 0;
         private boolean strafeLeft = false;
 
-        ShieldCombatGoal(ShieldVillagerEntity mob) {
+        ShieldCombatMoveGoal(ShieldVillagerEntity mob) {
             this.mob = mob;
-            this.setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+            this.setFlags(EnumSet.of(Flag.MOVE));
         }
 
         @Override
         public boolean canUse() {
+            if (this.mob.hasActiveMoveOrder()) {
+                return false;
+            }
             LivingEntity target = this.mob.getTarget();
             return target != null && target.isAlive();
         }
 
         @Override
-        public void start() {
-            this.fireCooldown = 10;
+        public boolean canContinueToUse() {
+            return this.canUse();
         }
 
         @Override
         public void stop() {
             this.mob.getNavigation().stop();
             this.mob.getMoveControl().strafe(0.0F, 0.0F);
+        }
+
+        @Override
+        public boolean requiresUpdateEveryTick() {
+            return true;
+        }
+
+        @Override
+        public void tick() {
+            LivingEntity target = this.mob.getTarget();
+            if (target == null || !target.isAlive()) {
+                return;
+            }
+
+            if (this.mob.isDroppingShield()) {
+                this.mob.getNavigation().stop();
+                this.mob.getMoveControl().strafe(0.0F, 0.0F);
+                return;
+            }
+
+            double distSqr = this.mob.distanceToSqr(target);
+            boolean canSee = this.mob.getSensing().hasLineOfSight(target);
+            boolean facingRanged = CombatFacingGuard.isFacingTarget(this.mob, target, CombatFacingGuard.DEFAULT_RANGED_MAX_ANGLE_DEG);
+
+            if (this.mob.isShieldIntact()) {
+                if (canSee && distSqr <= 22.0D * 22.0D && !facingRanged) {
+                    this.mob.getNavigation().stop();
+                    this.mob.getMoveControl().strafe(0.0F, 0.0F);
+                } else if (!canSee || distSqr > 9.5D * 9.5D) {
+                    this.mob.getNavigation().moveTo(target, 1.08D);
+                    this.mob.getMoveControl().strafe(0.0F, 0.0F);
+                } else {
+                    this.mob.getNavigation().stop();
+                    this.strafeTicks++;
+                    if (this.strafeTicks >= 34) {
+                        this.strafeTicks = 0;
+                        this.strafeLeft = this.mob.getRandom().nextBoolean();
+                    }
+                    float forward = distSqr > 5.5D * 5.5D ? 0.36F : (distSqr < 2.3D * 2.3D ? -0.15F : 0.12F);
+                    float sideways = this.strafeLeft ? 0.16F : -0.16F;
+                    this.mob.getMoveControl().strafe(forward, sideways);
+                }
+            } else {
+                if (canSee && distSqr <= 24.0D * 24.0D && !facingRanged) {
+                    this.mob.getNavigation().stop();
+                    this.mob.getMoveControl().strafe(0.0F, 0.0F);
+                } else if (!canSee || distSqr > 16.0D * 16.0D) {
+                    this.mob.getNavigation().moveTo(target, 1.15D);
+                    this.mob.getMoveControl().strafe(0.0F, 0.0F);
+                } else {
+                    this.mob.getNavigation().stop();
+                    this.strafeTicks++;
+                    if (this.strafeTicks >= 22) {
+                        this.strafeTicks = 0;
+                        this.strafeLeft = this.mob.getRandom().nextBoolean();
+                    }
+                    float forward = distSqr < 6.5D * 6.5D ? -0.45F : (distSqr > 12.5D * 12.5D ? 0.42F : 0.0F);
+                    float sideways = this.strafeLeft ? 0.44F : -0.44F;
+                    this.mob.getMoveControl().strafe(forward, sideways);
+                }
+            }
+        }
+    }
+
+    /**
+     * Independent weapon fire-control & shield-bash goal (Flag.LOOK only): stays active during
+     * Tactical Baton MOVE_TO orders so Shield Villagers shoot & bash while pushing forward.
+     */
+    private static class ShieldFireControlGoal extends Goal {
+        private final ShieldVillagerEntity mob;
+        private int fireCooldown = 10;
+        private int bashCooldown = 0;
+
+        ShieldFireControlGoal(ShieldVillagerEntity mob) {
+            this.mob = mob;
+            this.setFlags(EnumSet.of(Flag.LOOK));
+        }
+
+        @Override
+        public boolean canUse() {
+            LivingEntity target = this.mob.getTarget();
+            return target != null && target.isAlive() && !target.isSpectator();
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return this.canUse();
+        }
+
+        @Override
+        public void start() {
+            this.fireCooldown = Math.max(this.fireCooldown, 6);
         }
 
         @Override
@@ -555,88 +659,42 @@ public class ShieldVillagerEntity extends AbstractInfantryEntity implements IDyn
                 this.bashCooldown--;
             }
 
-            // Hard 0.5s stagger during shield discard: no moving, shooting, or bashing
+            // Hard 0.5s stagger during shield discard: no shooting or bashing
             if (this.mob.isDroppingShield()) {
-                this.mob.getNavigation().stop();
-                this.mob.getMoveControl().strafe(0.0F, 0.0F);
                 return;
             }
 
             double distSqr = this.mob.distanceToSqr(target);
             boolean canSee = this.mob.getSensing().hasLineOfSight(target);
+            boolean movingOrder = this.mob.hasActiveMoveOrder();
 
-            // Keep body & ballistic shield tightly squared toward the active threat (synced yRot + yBodyRot + yHeadRot)
-            CombatFacingGuard.turnBodyTowardTarget(this.mob, target, CombatFacingGuard.DEFAULT_TURN_SPEED_DEG, 35.0F);
+            if (movingOrder) {
+                CombatFacingGuard.trackHeadTowardTarget(this.mob, target, 40.0F, 35.0F);
+            } else {
+                CombatFacingGuard.turnBodyTowardTarget(this.mob, target, CombatFacingGuard.DEFAULT_TURN_SPEED_DEG, 35.0F);
+            }
+
+            boolean facingMelee = CombatFacingGuard.isFacingTarget(this.mob, target, CombatFacingGuard.DEFAULT_MELEE_MAX_ANGLE_DEG);
+            boolean facingRanged = movingOrder
+                    ? CombatFacingGuard.isHeadFacingForMovingFire(this.mob, target, 28.0F, 110.0F)
+                    : CombatFacingGuard.isFacingTarget(this.mob, target, CombatFacingGuard.DEFAULT_RANGED_MAX_ANGLE_DEG);
 
             if (this.mob.isShieldIntact()) {
-                this.tickShieldedAdvance(target, distSqr, canSee);
-            } else {
-                this.tickLightSkirmish(target, distSqr, canSee);
-            }
-        }
-
-        private void tickShieldedAdvance(LivingEntity target, double distSqr, boolean canSee) {
-            boolean facingMelee = CombatFacingGuard.isFacingTarget(this.mob, target, CombatFacingGuard.DEFAULT_MELEE_MAX_ANGLE_DEG);
-            boolean facingRanged = CombatFacingGuard.isFacingTarget(this.mob, target, CombatFacingGuard.DEFAULT_RANGED_MAX_ANGLE_DEG);
-
-            // Pivot in place before attacking if the enemy flanked behind or beside the shield
-            if (canSee && distSqr <= 22.0D * 22.0D && !facingRanged) {
-                this.mob.getNavigation().stop();
-                this.mob.getMoveControl().strafe(0.0F, 0.0F);
-            } else if (!canSee || distSqr > 9.5D * 9.5D) {
-                this.mob.getNavigation().moveTo(target, 1.08D);
-                this.mob.getMoveControl().strafe(0.0F, 0.0F);
-            } else {
-                this.mob.getNavigation().stop();
-                this.strafeTicks++;
-                if (this.strafeTicks >= 34) {
-                    this.strafeTicks = 0;
-                    this.strafeLeft = this.mob.getRandom().nextBoolean();
+                if (canSee && facingMelee && distSqr <= 2.6D * 2.6D && this.bashCooldown <= 0
+                        && this.mob.performShieldBash(target)) {
+                    this.bashCooldown = 36;
+                    this.fireCooldown = Math.max(this.fireCooldown, 12);
+                    return;
                 }
-                float forward = distSqr > 5.5D * 5.5D ? 0.36F : (distSqr < 2.3D * 2.3D ? -0.15F : 0.12F);
-                float sideways = this.strafeLeft ? 0.16F : -0.16F;
-                this.mob.getMoveControl().strafe(forward, sideways);
-            }
-
-            // Close-quarters shield bash against melee threats (only when facing target)
-            if (canSee && facingMelee && distSqr <= 2.6D * 2.6D && this.bashCooldown <= 0
-                    && this.mob.performShieldBash(target)) {
-                this.bashCooldown = 36;
-                this.fireCooldown = Math.max(this.fireCooldown, 12);
-                return;
-            }
-
-            // Tactical pistol fire through the right-side shield gun port (only when facing target)
-            if (canSee && facingRanged && distSqr <= 22.0D * 22.0D && this.fireCooldown <= 0
-                    && this.mob.fireTacticalPistolAt(target)) {
-                this.fireCooldown = 16 + this.mob.getRandom().nextInt(4);
-            }
-        }
-
-        private void tickLightSkirmish(LivingEntity target, double distSqr, boolean canSee) {
-            boolean facingRanged = CombatFacingGuard.isFacingTarget(this.mob, target, CombatFacingGuard.DEFAULT_RANGED_MAX_ANGLE_DEG);
-
-            if (canSee && distSqr <= 24.0D * 24.0D && !facingRanged) {
-                this.mob.getNavigation().stop();
-                this.mob.getMoveControl().strafe(0.0F, 0.0F);
-            } else if (!canSee || distSqr > 16.0D * 16.0D) {
-                this.mob.getNavigation().moveTo(target, 1.15D);
-                this.mob.getMoveControl().strafe(0.0F, 0.0F);
-            } else {
-                this.mob.getNavigation().stop();
-                this.strafeTicks++;
-                if (this.strafeTicks >= 22) {
-                    this.strafeTicks = 0;
-                    this.strafeLeft = this.mob.getRandom().nextBoolean();
+                if (canSee && facingRanged && distSqr <= 22.0D * 22.0D && this.fireCooldown <= 0
+                        && this.mob.fireTacticalPistolAt(target)) {
+                    this.fireCooldown = 16 + this.mob.getRandom().nextInt(4);
                 }
-                float forward = distSqr < 6.5D * 6.5D ? -0.45F : (distSqr > 12.5D * 12.5D ? 0.42F : 0.0F);
-                float sideways = this.strafeLeft ? 0.44F : -0.44F;
-                this.mob.getMoveControl().strafe(forward, sideways);
-            }
-
-            if (canSee && facingRanged && distSqr <= 24.0D * 24.0D && this.fireCooldown <= 0
-                    && this.mob.fireTacticalPistolAt(target)) {
-                this.fireCooldown = 13 + this.mob.getRandom().nextInt(4);
+            } else {
+                if (canSee && facingRanged && distSqr <= 24.0D * 24.0D && this.fireCooldown <= 0
+                        && this.mob.fireTacticalPistolAt(target)) {
+                    this.fireCooldown = 13 + this.mob.getRandom().nextInt(4);
+                }
             }
         }
     }

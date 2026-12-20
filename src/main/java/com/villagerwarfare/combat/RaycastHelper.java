@@ -114,7 +114,8 @@ public final class RaycastHelper {
                     if (part == null || !part.isPickable()) {
                         continue;
                     }
-                    Optional<Vec3> hitOpt = part.getBoundingBox().inflate(hitboxInflation).clip(start, searchEnd);
+                    AABB partBox = part.getBoundingBox().inflate(hitboxInflation);
+                    Optional<Vec3> hitOpt = partBox.clip(start, searchEnd);
                     if (hitOpt.isPresent()) {
                         double distSqr = start.distanceToSqr(hitOpt.get());
                         if (distSqr < closestDistSqr) {
@@ -123,6 +124,11 @@ public final class RaycastHelper {
                             closestRootEntity = root;
                             closestHitPos = hitOpt.get();
                         }
+                    } else if (partBox.contains(start)) {
+                        closestDistSqr = 0.0D;
+                        closestHitEntity = part;
+                        closestRootEntity = root;
+                        closestHitPos = start;
                     }
                 }
             } else {

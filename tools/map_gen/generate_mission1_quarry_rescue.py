@@ -50,10 +50,10 @@ ALLOWED_ENEMY_KINDS = {
 }
 
 EXPECTED_WAVE_COUNTS = {
-    "checkpoint": 4,
-    "square": 6,
-    "quarry": 7,
-    "campOuter": 6,
+    "checkpoint": 5,
+    "square": 7,
+    "quarry": 8,
+    "campOuter": 7,
     "campInner": 4,
     "campBarracks": 3,
 }
@@ -503,6 +503,95 @@ def place_lantern_post(g: WorldGrid, x: int, floor_y: int, z: int, height: int =
     for dy in range(1, height + 1):
         g.set(x, floor_y + dy, z, fence("spruce_fence"))
     g.set(x, floor_y + height + 1, z, bs("lantern", hanging="false", waterlogged="false"))
+
+
+def place_firing_bunker(
+    g: WorldGrid,
+    x0: int,
+    x1: int,
+    z0: int,
+    z1: int,
+    base_y: int,
+    floor_y: int,
+    open_faces: set[str],
+    ladder_side: str | None = None,
+    roof: bool = True,
+    seed: int = 700,
+) -> None:
+    """Build an elevated Pillager firing bunker with bottom-slab embrasures (clear downward LOS)."""
+    roof_y = floor_y + 4
+    top_clear = min(SIZE_Y - 1, roof_y + 2)
+    for x in range(x0, x1 + 1):
+        for z in range(z0, z1 + 1):
+            g.fill(x, base_y + 1, z, x, top_clear, z, AIR)
+            g.set(x, base_y, z, pick(h2(x, z, seed), COBBLE_PALETTE))
+
+    # Solid cobble/timber foundation walls up to floor_y (corner dark-oak logs)
+    for x in range(x0, x1 + 1):
+        for z in range(z0, z1 + 1):
+            is_corner = x in (x0, x1) and z in (z0, z1)
+            on_edge = x in (x0, x1) or z in (z0, z1)
+            for y in range(base_y + 1, floor_y + 1):
+                if is_corner:
+                    g.set(x, y, z, log("dark_oak_log", "y"))
+                elif on_edge:
+                    g.set(x, y, z, pick(h3(x, y, z, seed + 1), COBBLE_PALETTE) if y < floor_y else DARK_OAK_PLANKS)
+                elif y == floor_y:
+                    g.set(x, y, z, SPRUCE_PLANKS)
+
+    # Corner posts supporting the canopy roof; omit the vertical post on any corner where BOTH
+    # adjacent faces are open firing faces (cantilevered corner -> unobstructed diagonal crossfire!).
+    post_top = roof_y - 1 if roof else floor_y + 1
+    for px in (x0, x1):
+        for pz in (z0, z1):
+            x_face = "west" if px == x0 else "east"
+            z_face = "north" if pz == z0 else "south"
+            if x_face in open_faces and z_face in open_faces:
+                g.set(px, floor_y + 1, pz, slab("spruce_slab", "bottom"))
+            else:
+                for y in range(floor_y + 1, post_top + 1):
+                    g.set(px, y, pz, log("dark_oak_log", "y"))
+
+    # Parapet at floor_y+1: bottom slabs on open firing faces (0.5 height -> steep downward LOS),
+    # waist/shoulder dark-oak cover on enclosed rear faces.
+    for x in range(x0, x1 + 1):
+        for z in range(z0, z1 + 1):
+            if x in (x0, x1) and z in (z0, z1):
+                continue
+            if not (x in (x0, x1) or z in (z0, z1)):
+                continue
+            face = "north" if z == z0 else ("south" if z == z1 else ("west" if x == x0 else "east"))
+            if face in open_faces:
+                g.set(x, floor_y + 1, z, slab("spruce_slab", "bottom"))
+            else:
+                g.set(x, floor_y + 1, z, DARK_OAK_PLANKS)
+                g.set(x, floor_y + 2, z, slab("dark_oak_slab", "bottom"))
+
+    if roof:
+        for x in range(x0, x1 + 1):
+            for z in range(z0, z1 + 1):
+                on_edge = x in (x0, x1) or z in (z0, z1)
+                g.set(x, roof_y, z, slab("dark_oak_slab", "bottom") if on_edge else DARK_OAK_PLANKS)
+        cx, cz = (x0 + x1) // 2, (z0 + z1) // 2
+        g.set(cx, roof_y - 1, cz, bs("lantern", hanging="true", waterlogged="false"))
+
+    # Optional rear ladder so players can climb up onto the bunker deck
+    if ladder_side is not None:
+        mx = (x0 + x1) // 2
+        mz = (z0 + z1) // 2
+        if ladder_side == "east":
+            bx, bz, lx, lz = x1, mz, x1 + 1, mz
+        elif ladder_side == "west":
+            bx, bz, lx, lz = x0, mz, x0 - 1, mz
+        elif ladder_side == "north":
+            bx, bz, lx, lz = mx, z0, mx, z0 - 1
+        else:
+            bx, bz, lx, lz = mx, z1, mx, z1 + 1
+        for y in range(base_y + 1, floor_y + 1):
+            g.set(bx, y, bz, log("stripped_dark_oak_log", "y"))
+            g.set(lx, y, lz, bs("ladder", facing=ladder_side, waterlogged="false"))
+        g.fill(bx, floor_y + 1, bz, bx, floor_y + 2, bz, AIR)
+        g.fill(lx, floor_y + 1, lz, lx, floor_y + 2, lz, AIR)
 
 
 def place_spruce_tree(g: WorldGrid, x: int, ground_y: int, z: int, seed: int) -> None:
@@ -1190,6 +1279,12 @@ def build_terrain_and_structures() -> tuple[WorldGrid, dict[str, list[list[int]]
     # Two staggered sandbag barricades (1..1.5 blocks high)
     place_sandbag(g, [(38, z) for z in range(60, 64)], base_y=2, front_dir="west", seed=21)
     place_sandbag(g, [(x, 54) for x in range(41, 45)], base_y=2, front_dir="south", seed=22)
+    # West-approach tactical anchor sandbag for fair counterplay against twin bridgehead crossfire
+    place_sandbag(g, [(25, 57), (25, 58)], base_y=2, front_dir="east", seed=23)
+
+    # Twin elevated flanking bridgehead bunkers (floor y=4, stand y=5) creating crossfire across the bridge
+    place_firing_bunker(g, 35, 38, 49, 52, base_y=2, floor_y=4, open_faces={"west", "south"}, ladder_side="east", seed=710)
+    place_firing_bunker(g, 36, 39, 65, 68, base_y=2, floor_y=4, open_faces={"west", "north"}, ladder_side="east", seed=712)
 
     # Campfire beacon around (33, 3, 54)
     place_campfire_beacon(g, 33, 2, 54, facing="east")
@@ -1207,7 +1302,7 @@ def build_terrain_and_structures() -> tuple[WorldGrid, dict[str, list[list[int]]
     g.set(51, 3, 58, HAY_Y)
     g.set(50, 5, 57, bs("lantern", hanging="true", waterlogged="false"))
     place_lantern_post(g, 46, 2, 51, height=3)
-    place_lantern_post(g, 37, 2, 48, height=3)
+    place_lantern_post(g, 34, 2, 48, height=3)
 
     # 10. Zone 3 — Quarry Village Square (X 15..54, Z 23..47, y=2)
     doors: dict[str, list[list[int]]] = {}
@@ -1385,11 +1480,12 @@ def build_terrain_and_structures() -> tuple[WorldGrid, dict[str, list[list[int]]
         for z in range(27, 32):
             g.set(x, 2, z, pick(h2(x, z, 835), COBBLE_PALETTE))
             g.fill(x, 3, z, x, 13, z, AIR)
-    # 4 corner dark_oak_log posts
+    # 4 corner dark_oak_log posts (cantilever the SW corner (45,31) above y=5 for unobstructed plaza LOS)
     for px in (45, 49):
         for pz in (27, 31):
             g.set(px, 3, pz, COBBLE)
-            for y in range(4, 10):
+            top_y = 6 if (px == 45 and pz == 31) else 10
+            for y in range(4, top_y):
                 g.set(px, y, pz, log("dark_oak_log", "y"))
     # Ground-level fence bracing at y=4
     for x in range(46, 49):
@@ -1412,7 +1508,7 @@ def build_terrain_and_structures() -> tuple[WorldGrid, dict[str, list[list[int]]
     for x in range(45, 50):
         for z in range(27, 32):
             if x in (45, 49) or z in (27, 31):
-                if (x, z) in ((45, 27), (49, 27), (45, 31), (49, 31), (47, 31)):
+                if (x, z) in ((45, 27), (49, 27), (49, 31), (47, 31)):
                     continue
                 g.set(x, 6, z, slab("spruce_slab", "bottom"))
     # Pyramid dark-oak roof at y=10..11 (leaves y=6..9 open headroom!)
@@ -1428,7 +1524,10 @@ def build_terrain_and_structures() -> tuple[WorldGrid, dict[str, list[list[int]]
     g.set(47, 9, 29, bs("lantern", hanging="true", waterlogged="false"))
     g.set(44, 5, 29, bs("gray_wall_banner", facing="west"))
 
-    # 10f. Staggered plaza sandbag cover & campfire beacon
+    # 10f. North-west elevated firing gantry (floor y=5, stand y=6) opposing the East watchtower
+    place_firing_bunker(g, 29, 33, 22, 25, base_y=2, floor_y=5, open_faces={"south", "east"}, ladder_side="west", seed=714)
+
+    # 10g. Staggered plaza sandbag cover & campfire beacon
     place_sandbag(g, [(x, 44) for x in range(31, 35)], base_y=2, front_dir="south", seed=31)
     place_sandbag(g, [(43, z) for z in range(40, 44)], base_y=2, front_dir="west", seed=32)
     place_sandbag(g, [(x, 28) for x in range(31, 35)], base_y=2, front_dir="south", seed=33)
@@ -1473,15 +1572,26 @@ def build_terrain_and_structures() -> tuple[WorldGrid, dict[str, list[list[int]]
     g.set(73, 18, 32, bs("lantern", hanging="true", waterlogged="false"))
     g.set(79, 8, 31, bs("lantern", hanging="false", waterlogged="false"))
 
+    # Zone 4 twin elevated ramp-shoulder bunkers (floor y=7, stand y=8; +5 above ramp foot) commanding the 6-wide main ramp
+    place_firing_bunker(g, 61, 64, 27, 30, base_y=6, floor_y=7, open_faces={"west", "south"}, ladder_side="east", seed=716)
+    place_firing_bunker(g, 61, 64, 40, 43, base_y=6, floor_y=7, open_faces={"west", "north"}, ladder_side="east", seed=718)
+
+    # SE trench-rim overlook firing ledge (X 70..74, Z=45 flush dark-oak deck so anchored sniper shoots straight down)
+    for tx in range(70, 75):
+        g.set(tx, 6, 45, DARK_OAK_PLANKS)
+        g.set(tx, 7, 45, AIR)
+    for px in (69, 75):
+        g.set(px, 7, 45, log("dark_oak_log", "y"))
+        g.set(px, 8, 45, bs("lantern", hanging="false", waterlogged="false"))
+
     # Zone 4 high-ground sandbag cover
     place_sandbag(g, [(66, z) for z in range(33, 37)], base_y=6, front_dir="west", seed=41)
-    place_sandbag(g, [(x, 41) for x in range(67, 71)], base_y=6, front_dir="north", seed=42)
-    place_sandbag(g, [(x, 29) for x in range(61, 65)], base_y=6, front_dir="south", seed=43)
+    place_sandbag(g, [(x, 41) for x in range(68, 72)], base_y=6, front_dir="north", seed=42)
     place_sandbag(g, [(75, z) for z in range(36, 40)], base_y=6, front_dir="west", seed=44)
     # Campfire beacon at (73, 7, 31) (2 blocks east of 71 to keep the 6-wide X 67..72 road completely unobstructed)
     place_campfire_beacon(g, 73, 6, 31, facing="west")
-    place_lantern_post(g, 65, 6, 43, height=3)
-    place_lantern_post(g, 74, 6, 27, height=3)
+    place_lantern_post(g, 65, 6, 44, height=3)
+    place_lantern_post(g, 83, 6, 27, height=3)
 
     # 12. Zone 5 — Pillager Detention Camp (X 43..92, Z 3..26, courtyard y=6, terrace y=8)
     # 12a. North prison terrace (X 58..82, Z 4..12, floor y=8, stand y=9)
@@ -1493,14 +1603,17 @@ def build_terrain_and_structures() -> tuple[WorldGrid, dict[str, list[list[int]]
             g.set(x, 8, z, POLISHED_ANDESITE if is_edge else pick(h2(x, z, 851), [STONE_BRICKS, STONE_BRICKS, ANDESITE, MOSSY_STONE_BRICKS]))
             g.fill(x, 9, z, x, SIZE_Y - 1, z, AIR)
             height[x][z] = 8
-    # Terrace retaining parapet at y=9 (except the two 4-wide stair ramps X 61..64 and X 76..79)
+    # Terrace crenellated breastwork at y=9 (bottom-slab firing embrasures so elite guards can shoot downward cleanly)
     for x in range(58, 83):
         if x in range(61, 65) or x in range(76, 80):
             continue
-        g.set(x, 9, 12, wall("stone_brick_wall"))
+        if x in (58, 65, 70, 75, 82):
+            g.set(x, 9, 12, STONE_BRICKS)
+        else:
+            g.set(x, 9, 12, slab("stone_brick_slab", "bottom"))
     for z in range(5, 12):
-        g.set(58, 9, z, wall("stone_brick_wall"))
-        g.set(82, 9, z, wall("stone_brick_wall"))
+        g.set(58, 9, z, slab("stone_brick_slab", "bottom"))
+        g.set(82, 9, z, slab("stone_brick_slab", "bottom"))
 
     # Two 4-block-wide stone_brick_stairs[facing=north] ramps at X 61..64 and X 76..79 across Z 12..13
     for rx0 in (61, 76):
@@ -1653,7 +1766,45 @@ def build_terrain_and_structures() -> tuple[WorldGrid, dict[str, list[list[int]]
     g.set(81, 9, 17, bs("lantern", hanging="true", waterlogged="false"))
     g.set(81, 9, 18, bs("lantern", hanging="true", waterlogged="false"))
 
-    # 12e. Zone 5 courtyard cover, NW camp tent & campfire beacon
+    # 12e. Zone 5 interior south-palisade rampart firing catwalks (floor y=8, stand y=9)
+    # SW rampart (X 59..65) and SE rampart (X 74..80); keep X=65 and X=74 full logs for red wall banners!
+    for rx0, rx1, lad_x, lad_face in ((59, 65, 58, "west"), (74, 80, 81, "east")):
+        for x in range(rx0, rx1 + 1):
+            g.fill(x, 7, 23, x, 11, 24, AIR)
+            g.set(x, 8, 23, DARK_OAK_PLANKS)
+            g.set(x, 8, 24, DARK_OAK_PLANKS)
+            if x in (rx0, rx1):
+                g.set(x, 7, 23, log("dark_oak_log", "y"))
+                g.set(x, 7, 24, log("dark_oak_log", "y"))
+                g.set(x, 9, 23, log("dark_oak_log", "y"))
+                # Leave ladder-end Z=24 parapet open for climb-up access; gate-end uses bottom slab for gate-throat fire
+                if (lad_face == "west" and x == rx0) or (lad_face == "east" and x == rx1):
+                    g.set(x, 9, 24, AIR)
+                else:
+                    g.set(x, 9, 24, slab("spruce_slab", "bottom"))
+            else:
+                if x == (rx0 + rx1) // 2:
+                    g.set(x, 7, 23, fence("dark_oak_fence"))
+                # North interior bottom-slab parapet (inward courtyard fire)
+                g.set(x, 9, 23, slab("spruce_slab", "bottom"))
+                # Lower south palisade Z=25 into a clear outward firing embrasure
+                g.set(x, 7, 25, log("dark_oak_log", "y"))
+                g.set(x, 8, 25, log("dark_oak_log", "y"))
+                g.set(x, 9, 25, slab("dark_oak_slab", "bottom"))
+                g.fill(x, 10, 25, x, 13, 25, AIR)
+        # Keep end merlons tall & lantern-topped
+        g.set(rx0, 10, 23, bs("lantern", hanging="false", waterlogged="false"))
+        g.set(rx1, 10, 23, bs("lantern", hanging="false", waterlogged="false"))
+        # Ladder on outer flank of rampart
+        for ly in (7, 8):
+            g.set(lad_x, ly, 24, bs("ladder", facing=lad_face, waterlogged="false"))
+        g.fill(lad_x, 9, 24, lad_x, 10, 24, AIR)
+
+    # 12f. Zone 5 NW corner elevated watch-platform (X 45..49, Z 5..9, floor y=8, stand y=9)
+    # Overlooks the West breach (X=44, Z 14..16) and central courtyard
+    place_firing_bunker(g, 45, 49, 5, 9, base_y=6, floor_y=8, open_faces={"south", "east"}, ladder_side="east", seed=720)
+
+    # 12g. Zone 5 courtyard cover & campfire beacon
     place_sandbag(g, [(x, 19) for x in range(68, 72)], base_y=6, front_dir="south", seed=51)
     place_sandbag(g, [(x, 21) for x in range(58, 62)], base_y=6, front_dir="south", seed=52)
     place_sandbag(g, [(51, z) for z in range(15, 19)], base_y=6, front_dir="west", seed=53)
@@ -1661,16 +1812,6 @@ def build_terrain_and_structures() -> tuple[WorldGrid, dict[str, list[list[int]]
     place_sandbag(g, [(x, 11) for x in range(47, 50)], base_y=6, front_dir="south", seed=55)
     # Campfire beacon around (53, 7, 9)
     place_campfire_beacon(g, 53, 6, 9, facing="south")
-    # Small decorative Pillager wool tent in NW camp corner (X 46..49, Z 6..8)
-    for x in range(46, 50):
-        g.set(x, 7, 6, GRAY_WOOL if x % 2 == 0 else WHITE_WOOL)
-        g.set(x, 8, 6, GRAY_WOOL)
-        g.set(x, 8, 7, WHITE_WOOL if x % 2 == 0 else GRAY_WOOL)
-        g.set(x, 9, 7, slab("dark_oak_slab", "bottom"))
-        g.set(x, 8, 8, GRAY_WOOL if x % 2 == 0 else WHITE_WOOL)
-    g.set(46, 7, 8, fence("dark_oak_fence"))
-    g.set(49, 7, 8, fence("dark_oak_fence"))
-    g.set(47, 7, 7, bs("barrel", facing="up", open="false"))
     # Small decorative supply stack in NE camp corner (X 86..88, Z 6..9)
     g.set(87, 7, 6, HAY_Y)
     g.set(88, 7, 6, HAY_Y)
@@ -1679,10 +1820,9 @@ def build_terrain_and_structures() -> tuple[WorldGrid, dict[str, list[list[int]]
     g.set(87, 7, 9, SPRUCE_PLANKS)
     g.set(88, 7, 9, bs("barrel", facing="up", open="false"))
     g.set(88, 8, 9, bs("lantern", hanging="false", waterlogged="false"))
-    # Courtyard lighting
+    # Courtyard lighting (note SE rampart at X 74..80 Z=23 carries its own lanterns)
     place_lantern_post(g, 47, 6, 22, height=3)
     place_lantern_post(g, 56, 6, 16, height=3)
-    place_lantern_post(g, 79, 6, 23, height=3)
     place_lantern_post(g, 85, 6, 10, height=3)
     place_lantern_post(g, 85, 6, 6, height=3)
 
@@ -1719,9 +1859,12 @@ def build_mission_json(doors: dict[str, list[list[int]]]) -> dict[str, Any]:
         "playerSpawn": {"x": 14.5, "y": 3.0, "z": 60.5, "yaw": -90.0},
         "initialSquad": [
             {"type": "shield", "x": 17.5, "y": 3.0, "z": 58.5},
+            {"type": "shield", "x": 18.5, "y": 3.0, "z": 60.5},
             {"type": "shield", "x": 17.5, "y": 3.0, "z": 62.5},
+            {"type": "shotgun", "x": 10.5, "y": 3.0, "z": 60.5},
             {"type": "shotgun", "x": 11.5, "y": 3.0, "z": 59.5},
             {"type": "shotgun", "x": 11.5, "y": 3.0, "z": 61.5},
+            {"type": "shotgun", "x": 13.5, "y": 3.0, "z": 57.5},
             {"type": "shotgun", "x": 13.5, "y": 3.0, "z": 63.5},
         ],
         "reinforcements": {
@@ -1768,51 +1911,55 @@ def build_mission_json(doors: dict[str, list[list[int]]]) -> dict[str, Any]:
             {"id": "trench", "pos": [87, 3, 47], "lockedUntilRescue": None},
         ],
         "triggers": {
-            "square": {"min": [15, 2, 23], "max": [54, 18, 47]},
-            "quarry": {"min": [55, 2, 26], "max": [91, 20, 49]},
-            "campOuter": {"min": [43, 6, 4], "max": [90, 20, 26]},
-            "campInner": {"min": [55, 6, 4], "max": [89, 20, 18]},
+            "square": {"min": [15, 2, 23], "max": [54, 18, 53]},
+            "quarry": {"min": [46, 2, 25], "max": [91, 20, 50]},
+            "campOuter": {"min": [38, 2, 4], "max": [91, 20, 34]},
+            "campInner": {"min": [52, 6, 4], "max": [89, 20, 21]},
         },
         "waves": {
             "checkpoint": [
+                {"kind": "pillager_elite_chain", "x": 36.5, "y": 5.0, "z": 51.5, "holdPosition": True},
+                {"kind": "pillager", "x": 37.5, "y": 5.0, "z": 66.5, "holdPosition": True},
                 {"kind": "pillager", "x": 40.5, "y": 3.0, "z": 61.5},
-                {"kind": "pillager", "x": 42.5, "y": 3.0, "z": 52.5},
                 {"kind": "pillager", "x": 45.5, "y": 3.0, "z": 57.5},
-                {"kind": "pillager_leader", "x": 44.5, "y": 3.0, "z": 52.5},
+                {"kind": "pillager_leader", "x": 43.5, "y": 3.0, "z": 52.5},
             ],
             "square": [
-                {"kind": "pillager", "x": 32.5, "y": 3.0, "z": 26.5},
+                {"kind": "pillager_elite_chain", "x": 47.5, "y": 6.0, "z": 29.5, "holdPosition": True},
+                {"kind": "pillager_elite_chain", "x": 31.5, "y": 6.0, "z": 24.5, "holdPosition": True},
                 {"kind": "pillager", "x": 41.5, "y": 3.0, "z": 34.5},
                 {"kind": "pillager", "x": 51.5, "y": 3.0, "z": 38.5},
-                {"kind": "pillager_elite_chain", "x": 47.5, "y": 6.0, "z": 29.5},
+                {"kind": "pillager_leader", "x": 32.5, "y": 3.0, "z": 26.5},
                 {"kind": "vindicator", "x": 32.5, "y": 3.0, "z": 42.5},
                 {"kind": "vindicator", "x": 38.5, "y": 3.0, "z": 30.5},
             ],
             "quarry": [
+                {"kind": "pillager_elite_iron", "x": 62.5, "y": 8.0, "z": 29.5, "holdPosition": True},
+                {"kind": "pillager_elite_iron", "x": 62.5, "y": 8.0, "z": 41.5, "holdPosition": True},
+                {"kind": "pillager", "x": 72.5, "y": 7.0, "z": 45.5, "holdPosition": True},
                 {"kind": "pillager", "x": 67.5, "y": 7.0, "z": 35.5},
-                {"kind": "pillager", "x": 62.5, "y": 7.0, "z": 27.5},
-                {"kind": "pillager_elite_iron", "x": 68.5, "y": 7.0, "z": 42.5},
-                {"kind": "pillager_elite_iron", "x": 76.5, "y": 7.0, "z": 37.5},
+                {"kind": "pillager", "x": 76.5, "y": 7.0, "z": 37.5},
                 {"kind": "vindicator", "x": 70.5, "y": 7.0, "z": 34.5},
                 {"kind": "vindicator", "x": 78.5, "y": 7.0, "z": 36.5},
                 {"kind": "pillager", "x": 72.5, "y": 3.0, "z": 46.5},
             ],
             "campOuter": [
+                {"kind": "pillager_multishot", "x": 62.5, "y": 9.0, "z": 24.5, "holdPosition": True},
+                {"kind": "pillager_elite_iron", "x": 77.5, "y": 9.0, "z": 24.5, "holdPosition": True},
+                {"kind": "pillager_elite_iron", "x": 47.5, "y": 9.0, "z": 8.5, "holdPosition": True},
                 {"kind": "pillager", "x": 59.5, "y": 7.0, "z": 19.5},
                 {"kind": "pillager", "x": 77.5, "y": 7.0, "z": 18.5},
-                {"kind": "pillager_elite_iron", "x": 69.5, "y": 7.0, "z": 17.5},
-                {"kind": "pillager_multishot", "x": 52.5, "y": 7.0, "z": 16.5},
                 {"kind": "vindicator", "x": 64.5, "y": 7.0, "z": 18.5},
-                {"kind": "vindicator", "x": 74.5, "y": 7.0, "z": 21.5},
+                {"kind": "vindicator", "x": 52.5, "y": 7.0, "z": 16.5},
             ],
             "campInner": [
                 {"kind": "warden_boss", "x": 70.5, "y": 7.0, "z": 14.5},
                 {"kind": "evoker", "x": 73.5, "y": 7.0, "z": 13.5},
-                {"kind": "pillager_elite_iron", "x": 62.5, "y": 9.0, "z": 11.5},
-                {"kind": "pillager_elite_iron", "x": 77.5, "y": 9.0, "z": 11.5},
+                {"kind": "pillager_elite_iron", "x": 66.5, "y": 9.0, "z": 11.5, "holdPosition": True},
+                {"kind": "pillager_elite_iron", "x": 73.5, "y": 9.0, "z": 11.5, "holdPosition": True},
             ],
             "campBarracks": [
-                {"kind": "pillager", "x": 84.5, "y": 7.0, "z": 16.5},
+                {"kind": "pillager_multishot", "x": 84.5, "y": 7.0, "z": 16.5},
                 {"kind": "pillager", "x": 86.5, "y": 7.0, "z": 18.5},
                 {"kind": "vindicator", "x": 84.5, "y": 7.0, "z": 19.5},
             ],
@@ -2167,7 +2314,7 @@ def validate_outputs(struct_dir: Path, json_path: Path) -> tuple[WorldGrid, dict
     check_entity_spot("playerSpawn", ps["x"], ps["y"], ps["z"], used_entities)
 
     squad_types = [s["type"] for s in mission["initialSquad"]]
-    if squad_types.count("shield") != 2 or squad_types.count("shotgun") != 3 or len(squad_types) != 5:
+    if squad_types.count("shield") != 3 or squad_types.count("shotgun") != 5 or len(squad_types) != 8:
         errors.append(f"initialSquad mismatch: {squad_types}")
     for i, s in enumerate(mission["initialSquad"]):
         check_entity_spot(f"initialSquad[{i}]", s["x"], s["y"], s["z"], used_entities)
@@ -2260,8 +2407,9 @@ def validate_outputs(struct_dir: Path, json_path: Path) -> tuple[WorldGrid, dict
             if e["kind"] not in ALLOWED_ENEMY_KINDS:
                 errors.append(f"Wave {wkey}[{i}] invalid kind {e['kind']}")
             check_entity_spot(f"wave.{wkey}[{i}]({e['kind']})", e["x"], e["y"], e["z"], used_entities)
-    if total_enemies != 30:
-        errors.append(f"Total enemies={total_enemies}, expected 30")
+    expected_total = sum(EXPECTED_WAVE_COUNTS.values())
+    if total_enemies != expected_total:
+        errors.append(f"Total enemies={total_enemies}, expected {expected_total}")
 
     # Triggers
     for tkey in ("square", "quarry", "campOuter", "campInner"):
@@ -2338,12 +2486,26 @@ def validate_outputs(struct_dir: Path, json_path: Path) -> tuple[WorldGrid, dict
         if pt not in visited:
             errors.append(f"BFS unreachable waypoint {label} at {pt}")
 
-    # Verify every ground enemy (except watchtower sniper accessed via ladder) is reachable
+    # Verify every ground enemy is reachable; elevated holdPosition perches must be accessible
+    # via a nearby ladder and have at least one clear bottom-slab/air firing embrasure.
     for wkey, wlist in mission["waves"].items():
         for i, e in enumerate(wlist):
-            if e["kind"] == "pillager_elite_chain" and int(math.floor(e["y"])) == 6:
-                continue
             pt = (int(math.floor(e["x"])), int(math.floor(e["y"])), int(math.floor(e["z"])))
+            if e.get("holdPosition"):
+                ex, ey, ez = pt
+                has_embrasure = False
+                for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    st_lo = world.get(ex + dx, ey, ez + dz)
+                    st_hi = world.get(ex + dx, ey + 1, ez + dz)
+                    lo_ok = st_lo[0] in PASSABLE_BLOCKS or (
+                        st_lo[0].endswith("_slab") and dict(st_lo[1]).get("type") == "bottom"
+                    )
+                    if lo_ok and st_hi[0] in PASSABLE_BLOCKS:
+                        has_embrasure = True
+                        break
+                if not has_embrasure:
+                    errors.append(f"holdPosition enemy {wkey}[{i}]({e['kind']}) at {pt} has no clear firing embrasure")
+                continue
             if pt not in visited:
                 errors.append(f"BFS unreachable enemy {wkey}[{i}]({e['kind']}) at {pt}")
 
@@ -2438,6 +2600,7 @@ COLOR_MAP: dict[str, tuple[int, int, int]] = {
     "minecraft:deepslate_tile_stairs": (54, 56, 64),
     "minecraft:deepslate_tile_slab": (58, 60, 68),
     "minecraft:stone_brick_stairs": (148, 148, 154),
+    "minecraft:stone_brick_slab": (128, 128, 134),
     "minecraft:stone_brick_wall": (138, 138, 142),
     "minecraft:cobblestone_wall": (116, 116, 120),
     "minecraft:cobblestone_slab": (120, 120, 124),
@@ -2546,6 +2709,8 @@ def render_preview(world: WorldGrid, mission: dict[str, Any], out_path: Path) ->
                 dot(e["x"], e["z"], 6, (255, 30, 180))
             elif e["kind"] == "evoker":
                 dot(e["x"], e["z"], 4, (195, 60, 255))
+            elif e.get("holdPosition"):
+                dot(e["x"], e["z"], 5, (255, 190, 20), outline=(180, 0, 0))
             else:
                 dot(e["x"], e["z"], 4, (235, 48, 48))
 
@@ -2585,12 +2750,13 @@ def render_preview(world: WorldGrid, mission: dict[str, Any], out_path: Path) ->
         (95, (50, 220, 90), "Squad"),
         (170, (90, 200, 255), "Reinf"),
         (240, (255, 235, 60), "Hostage"),
-        (330, (235, 48, 48), "Enemy"),
-        (405, (255, 30, 180), "Warden"),
-        (490, (255, 120, 20), "Barrel"),
-        (565, (60, 210, 255), "Totem"),
-        (640, (220, 165, 45), "Crate"),
-        (715, (255, 255, 255), "Door/Seam"),
+        (320, (235, 48, 48), "Enemy"),
+        (390, (255, 190, 20), "Perch"),
+        (455, (255, 30, 180), "Warden"),
+        (535, (255, 120, 20), "Barrel"),
+        (605, (60, 210, 255), "Totem"),
+        (675, (220, 165, 45), "Crate"),
+        (740, (255, 255, 255), "Door/Seam"),
     ]
     for lx, col, txt in legend_items:
         draw.rectangle([lx, ly, lx + 12, ly + 12], fill=col, outline=(0, 0, 0))

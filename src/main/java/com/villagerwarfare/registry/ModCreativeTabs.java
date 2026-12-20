@@ -20,6 +20,7 @@ public final class ModCreativeTabs {
                     .displayItems((parameters, output) -> {
                         output.accept(ModItems.TACTICAL_BATON.get());
                         output.accept(ModItems.ASSAULT_RIFLE.get());
+                        output.accept(ModItems.RIOT_SHIELD.get());
                         output.accept(ModItems.SUPPRESSOR.get());
                         output.accept(ModItems.RIFLE_EXTENDED_MAG.get());
                         output.accept(ModItems.HOLO_SIGHT.get());

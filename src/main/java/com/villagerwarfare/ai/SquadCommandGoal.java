@@ -2,6 +2,7 @@ package com.villagerwarfare.ai;
 
 import com.villagerwarfare.entity.common.SquadOrderMode;
 import com.villagerwarfare.entity.infantry.AbstractInfantryEntity;
+import com.villagerwarfare.entity.infantry.ShieldVillagerEntity;
 import java.util.EnumSet;
 import java.util.Objects;
 import java.util.UUID;
@@ -20,15 +21,25 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Moves commanded infantry in formation with their commander ({@link SquadOrderMode#FOLLOW}) or
- * advances and holds a designated rally point ({@link SquadOrderMode#MOVE_TO}) whenever no live
- * combat target is active.
+ * Executes Tactical Baton squad orders for commanded infantry:
+ * <ul>
+ *   <li>{@link PriorityBand#MOVE_TO}: Highest-priority advance command (preempts combat and idle goals)
+ *       that marches directly to the designated waypoint and clears upon arrival so combat resumes at
+ *       the new position.</li>
+ *   <li>{@link PriorityBand#FOLLOW}: Secondary formation-follow order when no active combat target exists.</li>
+ * </ul>
  *
- * <p>All periodic repath throttling uses {@link AbstractInfantryEntity#tickCount} timestamps
- * (never per-call counters) so cadence stays accurate at the default 10 Hz goal update rate.
+ * <p>All periodic repath and stuck timers use {@link AbstractInfantryEntity#tickCount} timestamps
+ * (never per-call counters) so cadence stays accurate at the default 10 Hz goal update rate (AGENTS.md §6).
  */
 public class SquadCommandGoal extends Goal {
+    public enum PriorityBand {
+        MOVE_TO,
+        FOLLOW
+    }
+
     private static final int REPATH_INTERVAL_TICKS = 8;
+    private static final int UNREACHABLE_TIMEOUT_TICKS = 140; // 7.0s zero-progress safety release
     private static final double FOLLOW_LATERAL_SPACING = 1.15D;
     private static final double FOLLOW_STOP_DIST_SQR = 3.2D * 3.2D;
     private static final double FOLLOW_SPEED = 1.18D;
@@ -38,33 +49,36 @@ public class SquadCommandGoal extends Goal {
 
     private static final double MOVE_TO_SPREAD = 0.9D;
     private static final double MOVE_TO_STOP_DIST_SQR = 3.0D * 3.0D;
-    private static final double MOVE_TO_SPEED = 1.22D;
+    private static final double MOVE_TO_SPEED = 1.25D;
 
     private final AbstractInfantryEntity mob;
+    private final PriorityBand band;
     private int nextRepathTick = 0;
     private SquadOrderMode lastOrderMode = SquadOrderMode.NONE;
     @Nullable
     private BlockPos lastOrderPos;
+    private Vec3 stuckAnchorPos = Vec3.ZERO;
+    private int stuckSinceTick = 0;
 
-    public SquadCommandGoal(AbstractInfantryEntity mob) {
+    public SquadCommandGoal(AbstractInfantryEntity mob, PriorityBand band) {
         this.mob = mob;
+        this.band = band;
+        // Only claim Flag.MOVE so combat fire-control goals retain Flag.LOOK and shoot on the move
         this.setFlags(EnumSet.of(Flag.MOVE));
     }
 
     @Override
     public boolean canUse() {
+        SquadOrderMode mode = this.mob.getSquadOrderMode();
+        if (this.band == PriorityBand.MOVE_TO) {
+            // Highest-priority tactical advance: intentionally overrides active combat targets
+            return mode == SquadOrderMode.MOVE_TO && this.mob.getSquadOrderPos() != null;
+        }
         LivingEntity target = this.mob.getTarget();
         if (target != null && target.isAlive()) {
             return false;
         }
-        SquadOrderMode mode = this.mob.getSquadOrderMode();
-        if (mode == SquadOrderMode.FOLLOW) {
-            return this.resolveCommander() != null;
-        }
-        if (mode == SquadOrderMode.MOVE_TO) {
-            return this.mob.getSquadOrderPos() != null;
-        }
-        return false;
+        return mode == SquadOrderMode.FOLLOW && this.resolveCommander() != null;
     }
 
     @Override
@@ -77,11 +91,15 @@ public class SquadCommandGoal extends Goal {
         this.nextRepathTick = 0;
         this.lastOrderMode = this.mob.getSquadOrderMode();
         this.lastOrderPos = this.mob.getSquadOrderPos();
+        this.stuckAnchorPos = this.mob.position();
+        this.stuckSinceTick = this.mob.tickCount;
+        this.mob.getMoveControl().strafe(0.0F, 0.0F);
     }
 
     @Override
     public void stop() {
         this.mob.getNavigation().stop();
+        this.mob.getMoveControl().strafe(0.0F, 0.0F);
         this.lastOrderMode = SquadOrderMode.NONE;
         this.lastOrderPos = null;
     }
@@ -95,12 +113,16 @@ public class SquadCommandGoal extends Goal {
         this.lastOrderPos = orderPos;
 
         int now = this.mob.tickCount;
+        if (orderChanged) {
+            this.stuckAnchorPos = this.mob.position();
+            this.stuckSinceTick = now;
+        }
         boolean repathDue = orderChanged || now >= this.nextRepathTick;
 
-        if (mode == SquadOrderMode.FOLLOW) {
-            this.tickFollow(now, repathDue);
-        } else if (mode == SquadOrderMode.MOVE_TO && orderPos != null) {
+        if (this.band == PriorityBand.MOVE_TO && mode == SquadOrderMode.MOVE_TO && orderPos != null) {
             this.tickMoveTo(orderPos, now, repathDue);
+        } else if (this.band == PriorityBand.FOLLOW && mode == SquadOrderMode.FOLLOW) {
+            this.tickFollow(now, repathDue);
         }
     }
 
@@ -152,40 +174,66 @@ public class SquadCommandGoal extends Goal {
     }
 
     private void tickMoveTo(BlockPos orderPos, int now, boolean repathDue) {
+        if (this.mob instanceof ShieldVillagerEntity shield && shield.isDroppingShield()) {
+            this.mob.getNavigation().stop();
+            this.mob.getMoveControl().strafe(0.0F, 0.0F);
+            this.stuckSinceTick = now;
+            return;
+        }
+
+        this.mob.getMoveControl().strafe(0.0F, 0.0F);
+
         int id = this.mob.getId();
         double spreadX = (Math.floorMod(id, 5) - 2) * MOVE_TO_SPREAD;
         double spreadZ = (Math.floorMod(id / 5, 3) - 1) * MOVE_TO_SPREAD;
-        double targetX = orderPos.getX() + 0.5D + spreadX;
-        double targetY = orderPos.getY();
-        double targetZ = orderPos.getZ() + 0.5D + spreadZ;
+        double centerX = orderPos.getX() + 0.5D;
+        double centerY = orderPos.getY();
+        double centerZ = orderPos.getZ() + 0.5D;
+        double targetX = centerX + spreadX;
+        double targetZ = centerZ + spreadZ;
 
-        if (this.mob.distanceToSqr(targetX, targetY, targetZ) > MOVE_TO_STOP_DIST_SQR) {
-            if (repathDue) {
-                boolean started = this.mob.getNavigation().moveTo(targetX, targetY, targetZ, MOVE_TO_SPEED);
-                if (!started) {
-                    started = this.mob.getNavigation().moveTo(
-                            orderPos.getX() + 0.5D,
-                            orderPos.getY(),
-                            orderPos.getZ() + 0.5D,
-                            MOVE_TO_SPEED
-                    );
-                }
-                if (!started) {
-                    Vec3 step = DefaultRandomPos.getPosTowards(
-                            this.mob,
-                            16,
-                            7,
-                            Vec3.atBottomCenterOf(orderPos),
-                            Math.PI / 2.0D
-                    );
-                    if (step != null) {
-                        this.mob.getNavigation().moveTo(step.x, step.y, step.z, MOVE_TO_SPEED);
-                    }
-                }
-                this.nextRepathTick = now + REPATH_INTERVAL_TICKS;
-            }
-        } else if (!this.mob.getNavigation().isDone()) {
+        // Arrival check: once reached, release MOVE_TO so combat AI immediately engages from the new position
+        if (this.mob.distanceToSqr(targetX, centerY, targetZ) <= MOVE_TO_STOP_DIST_SQR
+                || this.mob.distanceToSqr(centerX, centerY, centerZ) <= MOVE_TO_STOP_DIST_SQR) {
+            this.mob.clearSquadOrder();
             this.mob.getNavigation().stop();
+            return;
+        }
+
+        // Unreachable destination safety release so soldiers never stall forever on blocked cliffs/islands
+        if (this.mob.position().distanceToSqr(this.stuckAnchorPos) >= 0.25D) {
+            this.stuckAnchorPos = this.mob.position();
+            this.stuckSinceTick = now;
+        } else if (now - this.stuckSinceTick >= UNREACHABLE_TIMEOUT_TICKS) {
+            this.mob.clearSquadOrder();
+            this.mob.getNavigation().stop();
+            return;
+        }
+
+        // Only look at waypoint when no live combat target is present so combat aiming keeps Flag.LOOK
+        LivingEntity combatTarget = this.mob.getTarget();
+        if (combatTarget == null || !combatTarget.isAlive() || combatTarget.isSpectator()) {
+            this.mob.getLookControl().setLookAt(targetX, centerY + 1.0D, targetZ, 35.0F, 35.0F);
+        }
+
+        if (repathDue || this.mob.getNavigation().isDone()) {
+            boolean started = this.mob.getNavigation().moveTo(targetX, centerY, targetZ, MOVE_TO_SPEED);
+            if (!started) {
+                started = this.mob.getNavigation().moveTo(centerX, centerY, centerZ, MOVE_TO_SPEED);
+            }
+            if (!started) {
+                Vec3 step = DefaultRandomPos.getPosTowards(
+                        this.mob,
+                        16,
+                        7,
+                        Vec3.atBottomCenterOf(orderPos),
+                        Math.PI / 2.0D
+                );
+                if (step != null) {
+                    this.mob.getNavigation().moveTo(step.x, step.y, step.z, MOVE_TO_SPEED);
+                }
+            }
+            this.nextRepathTick = now + REPATH_INTERVAL_TICKS;
         }
     }
 

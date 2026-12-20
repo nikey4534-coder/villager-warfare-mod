@@ -4,6 +4,11 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
+import com.villagerwarfare.entity.common.Faction;
+import com.villagerwarfare.entity.mech.HeavyMechEntity;
+import com.villagerwarfare.registry.ModAttachments;
+import com.villagerwarfare.registry.ModEntities;
+import com.villagerwarfare.registry.ModItems;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.ChatFormatting;
@@ -12,7 +17,12 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 /**
@@ -49,6 +59,12 @@ public final class CampaignCommands {
                                         .then(Commands.argument("id", StringArgumentType.word())
                                                 .suggests(SUGGEST_MISSIONS)
                                                 .executes(CampaignCommands::executePreview))))
+        );
+
+        event.getDispatcher().register(
+                Commands.literal("baba")
+                        .requires(source -> source.hasPermission(2))
+                        .executes(CampaignCommands::executeBaba)
         );
     }
 
@@ -142,6 +158,66 @@ public final class CampaignCommands {
                         origin.getY(),
                         origin.getZ()
                 ).withStyle(ChatFormatting.GREEN),
+                true
+        );
+        return 1;
+    }
+
+    private static int executeBaba(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = source.getPlayerOrException();
+        ServerLevel level = player.serverLevel();
+
+        HeavyMechEntity mech = ModEntities.HEAVY_MECH.get().create(level);
+        if (mech == null) {
+            source.sendFailure(Component.literal("Failed to create Heavy Mech entity."));
+            return 0;
+        }
+
+        float yaw = player.getYRot();
+        Vec3 forward = Vec3.directionFromRotation(0.0F, yaw);
+        double[] candidateDistances = {3.5D, 2.0D, 0.0D};
+        Vec3 spawnPos = player.position();
+        for (double dist : candidateDistances) {
+            Vec3 candidate = player.position().add(forward.scale(dist));
+            mech.moveTo(candidate.x, candidate.y, candidate.z, yaw, 0.0F);
+            if (level.noCollision(mech, mech.getBoundingBox())) {
+                spawnPos = candidate;
+                break;
+            }
+        }
+        mech.moveTo(spawnPos.x, spawnPos.y, spawnPos.z, yaw, 0.0F);
+        mech.setYHeadRot(yaw);
+        mech.setYBodyRot(yaw);
+
+        Faction faction = player.getData(ModAttachments.FACTION);
+        if (faction == Faction.NEUTRAL) {
+            faction = Faction.EMERALD;
+        }
+        mech.setFaction(faction);
+        mech.setPersistenceRequired();
+        mech.getWeaponInventory().setItem(HeavyMechEntity.SLOT_RIGHT_ARM, new ItemStack(ModItems.MECH_ARM_GATLING.get()));
+        mech.getWeaponInventory().setItem(HeavyMechEntity.SLOT_LEFT_ARM, new ItemStack(ModItems.MECH_ARM_GATLING.get()));
+        CampaignMissionManager.tagActiveMissionAlly(mech);
+
+        if (!level.addFreshEntity(mech)) {
+            source.sendFailure(Component.literal("Failed to spawn Heavy Mech."));
+            return 0;
+        }
+
+        level.playSound(
+                null,
+                spawnPos.x,
+                spawnPos.y + 1.5D,
+                spawnPos.z,
+                SoundEvents.IRON_GOLEM_REPAIR,
+                SoundSource.PLAYERS,
+                1.0F,
+                0.85F
+        );
+        source.sendSuccess(
+                () -> Component.translatable("command.villagerwarfare.baba.summoned")
+                        .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD),
                 true
         );
         return 1;

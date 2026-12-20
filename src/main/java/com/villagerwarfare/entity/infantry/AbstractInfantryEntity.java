@@ -1,7 +1,7 @@
 package com.villagerwarfare.entity.infantry;
 
 import com.villagerwarfare.entity.common.Faction;
-import com.villagerwarfare.entity.common.IFactionUnit;
+import com.villagerwarfare.entity.common.ISquadCommandable;
 import com.villagerwarfare.entity.common.SquadOrderMode;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -28,7 +28,7 @@ import software.bernie.geckolib.util.GeckoLibUtil;
  * despawn suppression, GeckoLib cache management, and faction NBT persistence while preserving
  * exact {@link SynchedEntityData} ID ordering.
  */
-public abstract class AbstractInfantryEntity extends PathfinderMob implements GeoEntity, IFactionUnit {
+public abstract class AbstractInfantryEntity extends PathfinderMob implements GeoEntity, ISquadCommandable {
     protected static final EntityDataAccessor<Integer> DATA_FACTION =
             SynchedEntityData.defineId(AbstractInfantryEntity.class, EntityDataSerializers.INT);
 
@@ -66,21 +66,25 @@ public abstract class AbstractInfantryEntity extends PathfinderMob implements Ge
         this.setTarget(null);
     }
 
+    @Override
     public void assignCommander(@Nullable UUID commanderUuid) {
         this.commanderUuid = commanderUuid;
     }
 
+    @Override
     @Nullable
     public UUID getCommanderUuid() {
         return this.commanderUuid;
     }
 
+    @Override
     public void setSquadFollow() {
         this.squadOrderMode = SquadOrderMode.FOLLOW;
         this.squadOrderPos = null;
     }
 
-    public void setSquadMoveTo(BlockPos targetPos) {
+    @Override
+    public void setSquadMoveTo(@Nullable BlockPos targetPos) {
         if (targetPos == null) {
             this.clearSquadOrder();
             return;
@@ -89,20 +93,28 @@ public abstract class AbstractInfantryEntity extends PathfinderMob implements Ge
         this.squadOrderMode = SquadOrderMode.MOVE_TO;
     }
 
+    @Override
     public void clearSquadOrder() {
         this.squadOrderMode = SquadOrderMode.NONE;
         this.squadOrderPos = null;
     }
 
+    @Override
     public SquadOrderMode getSquadOrderMode() {
         return this.squadOrderMode;
     }
 
+    @Override
     @Nullable
     public BlockPos getSquadOrderPos() {
         return this.squadOrderPos;
     }
 
+    public boolean hasActiveMoveOrder() {
+        return this.squadOrderMode == SquadOrderMode.MOVE_TO && this.squadOrderPos != null;
+    }
+
+    @Override
     public float getFormationForwardOffset() {
         return 0.0F;
     }

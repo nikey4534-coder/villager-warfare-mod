@@ -24,6 +24,7 @@ public record S2CMachineDestructionPayload(
     public static final byte PROFILE_DROPPED_SHIELD = 2;
     public static final byte PROFILE_HEAVY_MECH = 3;
     public static final byte PROFILE_BASTION_MECH = 4;
+    public static final byte PROFILE_MAIN_BATTLE_TANK = 5;
 
     public static final Type<S2CMachineDestructionPayload> TYPE =
             new Type<>(VillagerWarfareMod.id("machine_destruction"));

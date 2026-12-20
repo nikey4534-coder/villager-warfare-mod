@@ -124,6 +124,8 @@ public final class ClientDebrisManager {
             spawnHeavyMechDebris(level, random, baseCenter, payload.turretYaw());
         } else if (payload.profileId() == S2CMachineDestructionPayload.PROFILE_BASTION_MECH) {
             spawnBastionMechDebris(level, random, baseCenter, payload.turretYaw());
+        } else if (payload.profileId() == S2CMachineDestructionPayload.PROFILE_MAIN_BATTLE_TANK) {
+            spawnMainBattleTankDebris(level, random, baseCenter, payload.turretYaw(), payload.turretPitch());
         } else {
             spawnQuadMgTurretDebris(level, random, baseCenter, payload.turretYaw(), payload.turretPitch());
         }
@@ -639,6 +641,170 @@ public final class ClientDebrisManager {
                     base.x + Math.cos(ang) * 1.25D, base.y + 0.55D, base.z + Math.sin(ang) * 1.25D,
                     Math.cos(ang) * 0.24D, 0.07D, Math.sin(ang) * 0.24D);
         }
+    }
+
+    private static void spawnMainBattleTankDebris(
+            ClientLevel level,
+            RandomSource rng,
+            Vec3 base,
+            float bodyYawDeg,
+            float turretRelYawDeg
+    ) {
+        Vec3 hullFwd = Vec3.directionFromRotation(0.0F, bodyYawDeg).normalize();
+        Vec3 hullRight = horizontalRight(hullFwd);
+        float turretYawDeg = Mth.wrapDegrees(bodyYawDeg + turretRelYawDeg);
+        Vec3 turretFwd = Vec3.directionFromRotation(0.0F, turretYawDeg).normalize();
+        Vec3 turretRight = horizontalRight(turretFwd);
+        Vec3 blastCore = base.add(0.0D, 1.85D, 0.0D);
+
+        // 1. Sloped armored glacis, hull sponsons & glowing emerald front crest
+        Vec3[] hullPlates = {
+                base.add(0.0D, 1.65D, 0.0D).add(hullFwd.scale(2.40D)),
+                base.add(0.0D, 1.50D, 0.0D).add(hullFwd.scale(-2.10D)),
+                base.add(0.0D, 1.45D, 0.0D).add(hullRight.scale(1.45D)),
+                base.add(0.0D, 1.45D, 0.0D).add(hullRight.scale(-1.45D)),
+                base.add(0.0D, 2.05D, 0.0D).add(hullFwd.scale(0.65D))
+        };
+        int[] hullCols = {COL_OLIVE, COL_OLIVE_DARK, COL_ARMOR_SLATE, COL_ARMOR_SLATE, COL_GUNMETAL};
+        for (int i = 0; i < hullPlates.length; i++) {
+            Vec3 p = hullPlates[i];
+            addPiece(new DebrisPiece(p, radialBurst(p, blastCore, rng, 0.52D, 0.58D), -bodyYawDeg, 0,
+                    randSpin(rng, 11), randSpin(rng, 11), randSpin(rng, 11),
+                    1.28F, 0.68F, 1.05F, hullCols[i], false, true, 125 + rng.nextInt(32)));
+        }
+        Vec3 crestPos = base.add(0.0D, 1.75D, 0.0D).add(hullFwd.scale(2.75D));
+        addPiece(new DebrisPiece(crestPos, radialBurst(crestPos, blastCore, rng, 0.55D, 0.72D), -bodyYawDeg, 0,
+                randSpin(rng, 22), randSpin(rng, 22), randSpin(rng, 22),
+                0.56F, 0.56F, 0.18F, COL_GLOW_CYAN, true, false, 100 + rng.nextInt(24)));
+
+        // 2. Four independent track pods + yellow-black hazard prows
+        double[][] podOffsets = {
+                {2.15D, 2.60D}, {-2.15D, 2.60D},
+                {2.25D, -2.60D}, {-2.25D, -2.60D}
+        };
+        for (double[] off : podOffsets) {
+            Vec3 podPos = base.add(0.0D, 0.75D, 0.0D).add(hullRight.scale(off[0])).add(hullFwd.scale(off[1]));
+            addPiece(new DebrisPiece(podPos, radialBurst(podPos, blastCore, rng, 0.42D, 0.36D), -bodyYawDeg, 0,
+                    randSpin(rng, 8), randSpin(rng, 9), randSpin(rng, 8),
+                    1.15F, 0.85F, 1.65F, COL_GUNMETAL_DARK, false, true, 130 + rng.nextInt(30)));
+
+            Vec3 prowPos = podPos.add(hullFwd.scale(off[1] > 0 ? 0.85D : -0.85D)).add(0.0D, 0.15D, 0.0D);
+            addPiece(new DebrisPiece(prowPos, radialBurst(prowPos, blastCore, rng, 0.48D, 0.44D), -bodyYawDeg, 0,
+                    randSpin(rng, 14), randSpin(rng, 14), randSpin(rng, 14),
+                    0.96F, 0.32F, 0.36F, COL_HAZARD_YELLOW, false, false, 110 + rng.nextInt(25)));
+        }
+
+        // 3. Heavy low-profile turret block popping upward (turret toss!) + commander sight
+        Vec3 turretCenter = base.add(0.0D, 3.15D, 0.0D).add(hullFwd.scale(-0.25D));
+        addPiece(new DebrisPiece(turretCenter, radialBurst(turretCenter, blastCore, rng, 0.32D, 0.82D), -turretYawDeg, 0,
+                randSpin(rng, 9), randSpin(rng, 10), randSpin(rng, 8),
+                1.95F, 0.96F, 2.10F, COL_OLIVE, false, true, 140 + rng.nextInt(30)));
+
+        Vec3 sightPos = turretCenter.add(0.0D, 0.95D, 0.0D).add(turretRight.scale(0.60D)).add(turretFwd.scale(0.55D));
+        addPiece(new DebrisPiece(sightPos, radialBurst(sightPos, blastCore, rng, 0.40D, 0.88D), -turretYawDeg, 0,
+                randSpin(rng, 18), randSpin(rng, 18), randSpin(rng, 18),
+                0.56F, 0.46F, 0.56F, COL_OLIVE_DARK, false, false, 108 + rng.nextInt(24)));
+
+        // 4. Heavy siege cannon barrel, twin barrels & cyan energy rail shards
+        Vec3 siegeBarrelPos = turretCenter.add(turretFwd.scale(2.15D)).add(0.0D, 0.15D, 0.0D);
+        addPiece(new DebrisPiece(siegeBarrelPos, radialBurst(siegeBarrelPos, blastCore, rng, 0.56D, 0.72D).add(turretFwd.scale(0.28D)),
+                -turretYawDeg, -18.0F, randSpin(rng, 12), randSpin(rng, 11), randSpin(rng, 10),
+                0.68F, 0.60F, 2.35F, COL_GUNMETAL_LIGHT, false, true, 132 + rng.nextInt(28)));
+
+        for (int s : new int[]{-1, 1}) {
+            Vec3 twinPos = turretCenter.add(turretFwd.scale(1.65D)).add(turretRight.scale(s * 0.52D));
+            addPiece(new DebrisPiece(twinPos, radialBurst(twinPos, blastCore, rng, 0.52D, 0.62D), -turretYawDeg, 0,
+                    randSpin(rng, 16), randSpin(rng, 16), randSpin(rng, 14),
+                    0.38F, 0.38F, 1.38F, COL_GUNMETAL, false, true, 114 + rng.nextInt(25)));
+
+            Vec3 railPos = siegeBarrelPos.add(turretRight.scale(s * 0.36D));
+            addPiece(new DebrisPiece(railPos, radialBurst(railPos, blastCore, rng, 0.60D, 0.78D), -turretYawDeg, 0,
+                    randSpin(rng, 26), randSpin(rng, 26), randSpin(rng, 26),
+                    0.16F, 0.20F, 0.96F, COL_GLOW_CYAN, true, false, 96 + rng.nextInt(22)));
+
+            // Glowing orange rear bustle counterweights
+            Vec3 bustlePos = turretCenter.add(turretFwd.scale(-1.55D)).add(turretRight.scale(s * 0.75D));
+            addPiece(new DebrisPiece(bustlePos, radialBurst(bustlePos, blastCore, rng, 0.50D, 0.66D), -turretYawDeg, 0,
+                    randSpin(rng, 15), randSpin(rng, 15), randSpin(rng, 15),
+                    0.78F, 0.76F, 0.56F, COL_GLOW_AMBER, true, true, 112 + rng.nextInt(26)));
+        }
+
+        // Wide ground dust & smoke shockwave ring
+        for (int i = 0; i < 24; i++) {
+            double ang = (Math.PI * 2.0D * i) / 24.0D;
+            level.addParticle(ModParticles.VOXEL_SMOKE.get(),
+                    base.x + Math.cos(ang) * 2.15D, base.y + 0.60D, base.z + Math.sin(ang) * 2.15D,
+                    Math.cos(ang) * 0.32D, 0.09D, Math.sin(ang) * 0.32D);
+        }
+    }
+
+    /**
+     * Spawns 3D tumbling, bouncing, smoking scorched terrain clods & glowing shrapnel slivers
+     * ejected from shell / artillery impacts (works even when block destruction is disabled).
+     */
+    public static void spawnExplosionDebris(
+            ClientLevel level,
+            Vec3 center,
+            float radius,
+            byte styleId
+    ) {
+        RandomSource rng = level.random;
+        boolean pulseSiege = styleId == com.villagerwarfare.network.S2CExplosionVfxPayload.STYLE_PULSE_SIEGE_SHOCK;
+        boolean heavy = pulseSiege || styleId == com.villagerwarfare.network.S2CExplosionVfxPayload.STYLE_HEAVY_ARTILLERY;
+
+        // Sample ground block tint below detonation point for natural-looking earth/stone chunks
+        BlockPos groundPos = BlockPos.containing(center.x, center.y - 0.65D, center.z);
+        BlockState groundState = level.getBlockState(groundPos);
+        int earthCol = groundState.isAir()
+                ? COL_GUNMETAL_DARK
+                : groundState.getMapColor(level, groundPos).col;
+        if (earthCol == 0) {
+            earthCol = COL_ARMOR_SLATE;
+        }
+        int scorchedCol = darkenRgb(earthCol, 0.55F);
+
+        int chunkCount = pulseSiege ? 18 : (heavy ? 13 : 7);
+        double powerScale = Mth.clamp(radius / 5.0D, 0.55D, 1.75D);
+
+        for (int i = 0; i < chunkCount; i++) {
+            double ang = (Math.PI * 2.0D * i) / chunkCount + (rng.nextDouble() - 0.5D) * 0.35D;
+            double ringDist = 0.25D + rng.nextDouble() * Math.min(1.6D, radius * 0.28D);
+            Vec3 spawnPos = center.add(Math.cos(ang) * ringDist, 0.18D + rng.nextDouble() * 0.35D, Math.sin(ang) * ringDist);
+
+            double hVel = (0.18D + rng.nextDouble() * 0.36D) * powerScale;
+            double yVel = (0.34D + rng.nextDouble() * 0.44D) * powerScale;
+            Vec3 vel = new Vec3(Math.cos(ang) * hVel, yVel, Math.sin(ang) * hVel);
+
+            boolean glowingShard = (pulseSiege && i % 3 == 0) || (!pulseSiege && heavy && i % 4 == 0);
+            int color = glowingShard
+                    ? (pulseSiege ? COL_GLOW_CYAN : COL_GLOW_AMBER)
+                    : (i % 2 == 0 ? scorchedCol : earthCol);
+            float sx = glowingShard ? (0.14F + rng.nextFloat() * 0.14F) : (0.24F + rng.nextFloat() * (heavy ? 0.34F : 0.20F));
+            float sy = glowingShard ? (0.12F + rng.nextFloat() * 0.12F) : (0.18F + rng.nextFloat() * (heavy ? 0.26F : 0.16F));
+            float sz = glowingShard ? (0.30F + rng.nextFloat() * 0.28F) : (0.24F + rng.nextFloat() * (heavy ? 0.34F : 0.20F));
+
+            addPiece(new DebrisPiece(
+                    spawnPos,
+                    vel,
+                    rng.nextFloat() * 360.0F,
+                    rng.nextFloat() * 90.0F - 45.0F,
+                    randSpin(rng, glowingShard ? 24.0F : 15.0F),
+                    randSpin(rng, glowingShard ? 24.0F : 15.0F),
+                    randSpin(rng, glowingShard ? 24.0F : 15.0F),
+                    sx, sy, sz,
+                    color,
+                    glowingShard,
+                    heavy || i % 2 == 0,
+                    (heavy ? 58 : 40) + rng.nextInt(26)
+            ));
+        }
+    }
+
+    private static int darkenRgb(int rgb, float factor) {
+        int r = Mth.clamp((int) (((rgb >> 16) & 0xFF) * factor), 0, 255);
+        int g = Mth.clamp((int) (((rgb >> 8) & 0xFF) * factor), 0, 255);
+        int b = Mth.clamp((int) ((rgb & 0xFF) * factor), 0, 255);
+        return (r << 16) | (g << 8) | b;
     }
 
     private static Vec3 horizontalRight(Vec3 forward) {

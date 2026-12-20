@@ -1,7 +1,9 @@
 package com.villagerwarfare;
 
 import com.villagerwarfare.client.hud.FirearmCrosshairHud;
+import com.villagerwarfare.client.hud.TankHudOverlay;
 import com.villagerwarfare.client.input.ClientInputHandler;
+import com.villagerwarfare.client.input.TankClientController;
 import com.villagerwarfare.client.input.WindowsImeController;
 import com.villagerwarfare.client.particle.MuzzleFlashParticle;
 import com.villagerwarfare.client.particle.VoxelDebrisParticle;
@@ -11,6 +13,7 @@ import com.villagerwarfare.client.renderer.BastionMechRenderer;
 import com.villagerwarfare.client.renderer.CannonTurretRenderer;
 import com.villagerwarfare.client.renderer.ClientBastionVfxRenderer;
 import com.villagerwarfare.client.renderer.ClientDebrisManager;
+import com.villagerwarfare.client.renderer.ClientExplosionVfxRenderer;
 import com.villagerwarfare.client.renderer.ClientTracerManager;
 import com.villagerwarfare.client.renderer.GuidedMissileRenderer;
 import com.villagerwarfare.client.renderer.HeavyMechRenderer;
@@ -27,6 +30,7 @@ import com.villagerwarfare.client.sound.MechGatlingSoundController;
 import com.villagerwarfare.client.tooltip.UnitTagTooltipHandler;
 import com.villagerwarfare.item.AssaultRifleItem;
 import com.villagerwarfare.network.S2CArtilleryBeaconPayload;
+import com.villagerwarfare.network.S2CExplosionVfxPayload;
 import com.villagerwarfare.network.S2CMachineDestructionPayload;
 import com.villagerwarfare.network.S2CTracerPayload;
 import com.villagerwarfare.registry.ModEntities;
@@ -57,6 +61,7 @@ public final class VillagerWarfareClient {
         modEventBus.addListener(VillagerWarfareClient::onRegisterParticles);
         modEventBus.addListener(VillagerWarfareClient::onRegisterMenuScreens);
         modEventBus.addListener(ClientInputHandler::onRegisterKeyMappings);
+        modEventBus.addListener(TankClientController::onRegisterKeyMappings);
         modEventBus.addListener(MechGatlingSoundController::onSoundEngineLoad);
 
         S2CTracerPayload.setClientHandler(ClientTracerManager::handleTracerPayload);
@@ -76,6 +81,11 @@ public final class VillagerWarfareClient {
         NeoForge.EVENT_BUS.addListener(ClientBastionVfxRenderer::onClientTick);
         NeoForge.EVENT_BUS.addListener(ClientBastionVfxRenderer::onRenderLevelStage);
 
+        S2CExplosionVfxPayload.setClientHandler(ClientExplosionVfxRenderer::handleExplosionPayload);
+        NeoForge.EVENT_BUS.addListener(ClientExplosionVfxRenderer::onClientTick);
+        NeoForge.EVENT_BUS.addListener(ClientExplosionVfxRenderer::onRenderLevelStage);
+        NeoForge.EVENT_BUS.addListener(ClientExplosionVfxRenderer::onComputeCameraAngles);
+
         NeoForge.EVENT_BUS.addListener(ClientInputHandler::onInteractionKeyTriggered);
         NeoForge.EVENT_BUS.addListener(ClientInputHandler::onClientTickPre);
         NeoForge.EVENT_BUS.addListener(ClientInputHandler::onClientTick);
@@ -88,6 +98,16 @@ public final class VillagerWarfareClient {
         NeoForge.EVENT_BUS.addListener(ClientInputHandler::onScreenKeyPressedPre);
         NeoForge.EVENT_BUS.addListener(FirearmCrosshairHud::onRenderGuiLayerPre);
         NeoForge.EVENT_BUS.addListener(FirearmCrosshairHud::onRenderGuiLayerPost);
+        NeoForge.EVENT_BUS.addListener(TankClientController::onInteractionKeyTriggered);
+        NeoForge.EVENT_BUS.addListener(TankClientController::onMovementInputUpdate);
+        NeoForge.EVENT_BUS.addListener(TankClientController::onClientTick);
+        NeoForge.EVENT_BUS.addListener(TankClientController::onCalculateCameraDistance);
+        NeoForge.EVENT_BUS.addListener(TankClientController::onComputeFovModifier);
+        NeoForge.EVENT_BUS.addListener(TankClientController::onCalculatePlayerTurn);
+        NeoForge.EVENT_BUS.addListener(TankClientController::onRenderPlayerPre);
+        NeoForge.EVENT_BUS.addListener(TankClientController::onRenderHand);
+        NeoForge.EVENT_BUS.addListener(TankClientController::onRenderLevelStage);
+        NeoForge.EVENT_BUS.addListener(TankHudOverlay::onRenderGuiLayerPre);
         NeoForge.EVENT_BUS.addListener(UnitTagTooltipHandler::onItemTooltip);
 
         if (!FMLEnvironment.production && !"false".equalsIgnoreCase(System.getProperty("villagerwarfare.devAgent", "true"))) {

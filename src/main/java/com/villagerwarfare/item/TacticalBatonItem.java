@@ -2,9 +2,10 @@ package com.villagerwarfare.item;
 
 import com.villagerwarfare.entity.common.Faction;
 import com.villagerwarfare.entity.common.IFactionUnit;
+import com.villagerwarfare.entity.common.ISquadCommandable;
 import com.villagerwarfare.entity.common.SquadOrderMode;
-import com.villagerwarfare.entity.infantry.AbstractInfantryEntity;
 import com.villagerwarfare.registry.ModAttachments;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
@@ -96,10 +97,27 @@ public class TacticalBatonItem extends Item {
             } else {
                 target.setData(ModAttachments.FACTION, commanderFaction);
             }
-            if (target instanceof AbstractInfantryEntity infantry) {
-                infantry.assignCommander(player.getUUID());
-                if (infantry.getSquadOrderMode() == SquadOrderMode.NONE) {
-                    infantry.setSquadFollow();
+            if (target instanceof ISquadCommandable commandable) {
+                commandable.assignCommander(player.getUUID());
+                if (commandable.requiresExplicitCommandBinding()) {
+                    player.displayClientMessage(
+                            Component.translatable("message.villagerwarfare.tank_bound", target.getDisplayName(), commanderFaction.displayName()),
+                            true
+                    );
+                    player.level().playSound(
+                            null,
+                            target.getX(),
+                            target.getY() + 1.5D,
+                            target.getZ(),
+                            SoundEvents.EXPERIENCE_ORB_PICKUP,
+                            SoundSource.PLAYERS,
+                            0.55F,
+                            1.15F
+                    );
+                    return InteractionResult.sidedSuccess(false);
+                }
+                if (commandable.getSquadOrderMode() == SquadOrderMode.NONE) {
+                    commandable.setSquadFollow();
                 }
             }
             player.displayClientMessage(
@@ -116,37 +134,47 @@ public class TacticalBatonItem extends Item {
         tooltipComponents.add(Component.translatable("item.villagerwarfare.tactical_baton.controls").withStyle(ChatFormatting.DARK_GRAY));
     }
 
-    private static List<AbstractInfantryEntity> findCommandableInfantry(ServerLevel level, Player player) {
+    private static List<ISquadCommandable> findCommandableUnits(ServerLevel level, Player player) {
         Faction playerFaction = IFactionUnit.resolveFaction(player);
         UUID playerUuid = player.getUUID();
         AABB area = player.getBoundingBox().inflate(COMMAND_RANGE);
-        return level.getEntitiesOfClass(AbstractInfantryEntity.class, area, infantry -> {
-            if (!infantry.isAlive() || infantry.distanceToSqr(player) > COMMAND_RANGE_SQR) {
+        List<LivingEntity> candidates = level.getEntitiesOfClass(LivingEntity.class, area, entity -> {
+            if (!(entity instanceof ISquadCommandable unit)) {
                 return false;
             }
-            if (playerFaction.isHostileTo(infantry.getFaction())) {
+            if (!entity.isAlive() || entity.distanceToSqr(player) > COMMAND_RANGE_SQR) {
                 return false;
             }
-            UUID commander = infantry.getCommanderUuid();
+            if (playerFaction.isHostileTo(unit.getFaction())) {
+                return false;
+            }
+            UUID commander = unit.getCommanderUuid();
             if (playerUuid.equals(commander)) {
                 return true;
             }
-            return commander == null && playerFaction.isAlliedTo(infantry.getFaction());
+            return !unit.requiresExplicitCommandBinding()
+                    && commander == null
+                    && playerFaction.isAlliedTo(unit.getFaction());
         });
+        List<ISquadCommandable> result = new ArrayList<>(candidates.size());
+        for (LivingEntity candidate : candidates) {
+            result.add((ISquadCommandable) candidate);
+        }
+        return result;
     }
 
     private static void issueFollowOrder(ServerLevel level, Player player) {
-        List<AbstractInfantryEntity> squad = findCommandableInfantry(level, player);
+        List<ISquadCommandable> squad = findCommandableUnits(level, player);
         if (squad.isEmpty()) {
             player.displayClientMessage(Component.translatable("message.villagerwarfare.squad_none_nearby"), true);
             return;
         }
         UUID playerUuid = player.getUUID();
-        for (AbstractInfantryEntity infantry : squad) {
-            if (infantry.getCommanderUuid() == null) {
-                infantry.assignCommander(playerUuid);
+        for (ISquadCommandable unit : squad) {
+            if (unit.getCommanderUuid() == null) {
+                unit.assignCommander(playerUuid);
             }
-            infantry.setSquadFollow();
+            unit.setSquadFollow();
         }
         player.displayClientMessage(
                 Component.translatable("message.villagerwarfare.squad_follow_order", squad.size()),
@@ -155,17 +183,17 @@ public class TacticalBatonItem extends Item {
     }
 
     private static void issueMoveOrder(ServerLevel level, Player player, BlockPos targetPos) {
-        List<AbstractInfantryEntity> squad = findCommandableInfantry(level, player);
+        List<ISquadCommandable> squad = findCommandableUnits(level, player);
         if (squad.isEmpty()) {
             player.displayClientMessage(Component.translatable("message.villagerwarfare.squad_none_nearby"), true);
             return;
         }
         UUID playerUuid = player.getUUID();
-        for (AbstractInfantryEntity infantry : squad) {
-            if (infantry.getCommanderUuid() == null) {
-                infantry.assignCommander(playerUuid);
+        for (ISquadCommandable unit : squad) {
+            if (unit.getCommanderUuid() == null) {
+                unit.assignCommander(playerUuid);
             }
-            infantry.setSquadMoveTo(targetPos);
+            unit.setSquadMoveTo(targetPos);
         }
 
         double centerX = targetPos.getX() + 0.5D;

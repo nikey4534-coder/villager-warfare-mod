@@ -14,6 +14,8 @@ import com.villagerwarfare.combat.UnitTagHelper;
 import com.villagerwarfare.config.ModServerConfig;
 import com.villagerwarfare.entity.common.Faction;
 import com.villagerwarfare.entity.common.IFactionUnit;
+import com.villagerwarfare.entity.common.ISquadCommandable;
+import com.villagerwarfare.entity.common.SquadOrderMode;
 import com.villagerwarfare.entity.projectile.ShellStats;
 import com.villagerwarfare.item.mech.MechChassisSpec;
 import com.villagerwarfare.item.mech.MechSlotType;
@@ -23,11 +25,15 @@ import com.villagerwarfare.menu.MechModMenu;
 import com.villagerwarfare.registry.ModDamageTypes;
 import com.villagerwarfare.registry.ModParticles;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -49,6 +55,8 @@ import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.control.BodyRotationControl;
 import net.minecraft.world.entity.ai.control.MoveControl;
+import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.entity.ai.util.DefaultRandomPos;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -69,7 +77,7 @@ import software.bernie.geckolib.animatable.GeoEntity;
  * stride & death collapse lifecycle, battle salvage drops, and {@link IChainfistWielder}.
  */
 public abstract class AbstractModularMechEntity extends PathfinderMob
-        implements GeoEntity, IFactionUnit, IChainfistWielder, IDisplacementAnchored, IShieldFieldProjector {
+        implements GeoEntity, IFactionUnit, ISquadCommandable, IChainfistWielder, IDisplacementAnchored, IShieldFieldProjector {
 
     public record MechMeleeStats(
             float bareDamage,
@@ -100,6 +108,9 @@ public abstract class AbstractModularMechEntity extends PathfinderMob
     protected static final double MOD_INTERACT_MAX_DIST = 7.5D;
     protected static final int SHIELD_HOLD_TICKS = 100;
     protected static final float FORWARD_MOVE_ALIGN_TOLERANCE_DEG = 12.0F;
+    private static final String TAG_COMMANDER_UUID = "CommanderUuid";
+    private static final String TAG_SQUAD_ORDER_MODE = "SquadOrderMode";
+    private static final String TAG_SQUAD_ORDER_POS = "SquadOrderPos";
 
     protected static final int GATLING_ACCUM_NUM = 5;
     protected static final int GATLING_ACCUM_DENOM = 6;
@@ -171,6 +182,13 @@ public abstract class AbstractModularMechEntity extends PathfinderMob
     protected float strideAmplitude = 0.0F;
     protected int clientLeftMeleeTicks = 0;
     protected int clientRightMeleeTicks = 0;
+
+    // Tactical Baton squad command state (shared by HeavyMechEntity & BastionMechEntity)
+    @Nullable
+    private UUID commanderUuid;
+    private SquadOrderMode squadOrderMode = SquadOrderMode.NONE;
+    @Nullable
+    private BlockPos squadOrderPos;
 
     protected AbstractModularMechEntity(EntityType<? extends AbstractModularMechEntity> entityType, Level level) {
         super(entityType, level);
@@ -660,6 +678,15 @@ public abstract class AbstractModularMechEntity extends PathfinderMob
         this.getRightArmRuntime().saveThermal(compound, "Right");
         this.getLeftArmRuntime().saveThermal(compound, "Left");
         this.saveMechWeapons(compound);
+        if (this.commanderUuid != null) {
+            compound.putUUID(TAG_COMMANDER_UUID, this.commanderUuid);
+        }
+        if (this.squadOrderMode != SquadOrderMode.NONE) {
+            compound.putString(TAG_SQUAD_ORDER_MODE, this.squadOrderMode.name());
+        }
+        if (this.squadOrderPos != null) {
+            compound.put(TAG_SQUAD_ORDER_POS, NbtUtils.writeBlockPos(this.squadOrderPos));
+        }
     }
 
     protected void loadCommonMechData(CompoundTag compound) {
@@ -671,6 +698,19 @@ public abstract class AbstractModularMechEntity extends PathfinderMob
         this.getRightArmRuntime().loadThermal(compound, this.entityData, "Right");
         this.getLeftArmRuntime().loadThermal(compound, this.entityData, "Left");
         this.loadMechWeapons(compound);
+        this.commanderUuid = compound.hasUUID(TAG_COMMANDER_UUID) ? compound.getUUID(TAG_COMMANDER_UUID) : null;
+        this.squadOrderMode = SquadOrderMode.NONE;
+        if (compound.contains(TAG_SQUAD_ORDER_MODE, Tag.TAG_STRING)) {
+            try {
+                this.squadOrderMode = SquadOrderMode.valueOf(compound.getString(TAG_SQUAD_ORDER_MODE));
+            } catch (IllegalArgumentException ignored) {
+                this.squadOrderMode = SquadOrderMode.NONE;
+            }
+        }
+        this.squadOrderPos = NbtUtils.readBlockPos(compound, TAG_SQUAD_ORDER_POS).orElse(null);
+        if (this.squadOrderMode == SquadOrderMode.MOVE_TO && this.squadOrderPos == null) {
+            this.squadOrderMode = SquadOrderMode.NONE;
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -2096,6 +2136,293 @@ public abstract class AbstractModularMechEntity extends PathfinderMob
     @Override
     public void setFaction(Faction faction) {
         this.entityData.set(DATA_FACTION, faction.id());
+        this.setTarget(null);
+    }
+
+    // -------------------------------------------------------------------------
+    // Tactical Baton Squad Command (ISquadCommandable)
+    // -------------------------------------------------------------------------
+    @Override
+    public void assignCommander(@Nullable UUID commanderUuid) {
+        this.commanderUuid = commanderUuid;
+    }
+
+    @Override
+    @Nullable
+    public UUID getCommanderUuid() {
+        return this.commanderUuid;
+    }
+
+    @Override
+    public void setSquadFollow() {
+        this.squadOrderMode = SquadOrderMode.FOLLOW;
+        this.squadOrderPos = null;
+        this.onSquadOrderIssued(SquadOrderMode.FOLLOW, null);
+    }
+
+    @Override
+    public void setSquadMoveTo(@Nullable BlockPos targetPos) {
+        if (targetPos == null) {
+            this.clearSquadOrder();
+            return;
+        }
+        this.squadOrderPos = targetPos.immutable();
+        this.squadOrderMode = SquadOrderMode.MOVE_TO;
+        this.onSquadOrderIssued(SquadOrderMode.MOVE_TO, this.squadOrderPos);
+    }
+
+    @Override
+    public void clearSquadOrder() {
+        this.squadOrderMode = SquadOrderMode.NONE;
+        this.squadOrderPos = null;
+    }
+
+    @Override
+    public SquadOrderMode getSquadOrderMode() {
+        return this.squadOrderMode;
+    }
+
+    @Override
+    @Nullable
+    public BlockPos getSquadOrderPos() {
+        return this.squadOrderPos;
+    }
+
+    public boolean hasActiveMoveOrder() {
+        return this.squadOrderMode == SquadOrderMode.MOVE_TO && this.squadOrderPos != null;
+    }
+
+    @Override
+    public float getFormationForwardOffset() {
+        return -3.2F;
+    }
+
+    protected void onSquadOrderIssued(SquadOrderMode mode, @Nullable BlockPos targetPos) {
+        // Subclasses with deploy/anchor stances (e.g. BastionMechEntity) override to unpack immediately.
+    }
+
+    protected void onPrepareForSquadMove() {
+        // Subclasses with deploy/anchor stances override to ensure movement is unlocked.
+    }
+
+    /**
+     * Shared two-band Tactical Baton order goal for modular mechs:
+     * {@link PriorityBand#MOVE_TO} runs at priority 1 (overrides combat & forces undeploy) and clears
+     * upon arrival; {@link PriorityBand#FOLLOW} runs at priority 3 when idle to escort the commander.
+     */
+    protected static final class MechSquadOrderGoal extends Goal {
+        public enum PriorityBand {
+            MOVE_TO,
+            FOLLOW
+        }
+
+        private static final int REPATH_INTERVAL_TICKS = 10;
+        private static final int UNREACHABLE_TIMEOUT_TICKS = 180; // 9.0s zero-progress release
+        private static final double MOVE_ARRIVE_DIST_SQR = 4.2D * 4.2D;
+        private static final double MOVE_SPREAD = 2.0D;
+        private static final double FOLLOW_START_DIST_SQR = 9.0D * 9.0D;
+        private static final double FOLLOW_STOP_DIST_SQR = 6.5D * 6.5D;
+        private static final double FOLLOW_MAX_DIST_SQR = 64.0D * 64.0D;
+        private static final double FOLLOW_LATERAL_SPACING = 2.6D;
+
+        private final AbstractModularMechEntity mech;
+        private final PriorityBand band;
+        private int nextRepathTick = 0;
+        @Nullable
+        private BlockPos lastOrderPos = null;
+        private Vec3 stuckAnchorPos = Vec3.ZERO;
+        private int stuckSinceTick = 0;
+
+        public MechSquadOrderGoal(AbstractModularMechEntity mech, PriorityBand band) {
+            this.mech = mech;
+            this.band = band;
+            // Only claim Flag.MOVE so mech combat fire-control retains Flag.LOOK and fires while advancing
+            this.setFlags(EnumSet.of(Flag.MOVE));
+        }
+
+        @Override
+        public boolean canUse() {
+            if (this.mech.isUnderModification()) {
+                return false;
+            }
+            if (this.band == PriorityBand.MOVE_TO) {
+                return this.mech.hasActiveMoveOrder();
+            }
+            if (this.mech.isDisplacementAnchored()) {
+                return false;
+            }
+            LivingEntity target = this.mech.getTarget();
+            if (target != null && target.isAlive() && !target.isSpectator()) {
+                return false;
+            }
+            if (this.mech.getSquadOrderMode() != SquadOrderMode.FOLLOW) {
+                return false;
+            }
+            Player commander = this.resolveCommander();
+            if (commander == null) {
+                return false;
+            }
+            double d2 = this.mech.distanceToSqr(commander);
+            return d2 > FOLLOW_START_DIST_SQR && d2 <= FOLLOW_MAX_DIST_SQR;
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            if (this.mech.isUnderModification()) {
+                return false;
+            }
+            if (this.band == PriorityBand.MOVE_TO) {
+                return this.mech.hasActiveMoveOrder();
+            }
+            if (this.mech.isDisplacementAnchored()) {
+                return false;
+            }
+            LivingEntity target = this.mech.getTarget();
+            if (target != null && target.isAlive() && !target.isSpectator()) {
+                return false;
+            }
+            if (this.mech.getSquadOrderMode() != SquadOrderMode.FOLLOW) {
+                return false;
+            }
+            Player commander = this.resolveCommander();
+            if (commander == null) {
+                return false;
+            }
+            double d2 = this.mech.distanceToSqr(commander);
+            return d2 > FOLLOW_STOP_DIST_SQR && d2 <= FOLLOW_MAX_DIST_SQR;
+        }
+
+        @Override
+        public void start() {
+            this.nextRepathTick = 0;
+            this.lastOrderPos = this.mech.getSquadOrderPos();
+            this.stuckAnchorPos = this.mech.position();
+            this.stuckSinceTick = this.mech.tickCount;
+            this.mech.clearCombatBodyLock();
+            if (this.band == PriorityBand.MOVE_TO) {
+                this.mech.onPrepareForSquadMove();
+            }
+        }
+
+        @Override
+        public void stop() {
+            this.mech.getNavigation().stop();
+            this.lastOrderPos = null;
+        }
+
+        @Override
+        public void tick() {
+            int now = this.mech.tickCount;
+            if (this.band == PriorityBand.MOVE_TO) {
+                this.tickMoveTo(now);
+            } else {
+                this.tickFollow(now);
+            }
+        }
+
+        private void tickMoveTo(int now) {
+            BlockPos orderPos = this.mech.getSquadOrderPos();
+            if (orderPos == null) {
+                return;
+            }
+            boolean orderChanged = !Objects.equals(orderPos, this.lastOrderPos);
+            this.lastOrderPos = orderPos;
+            if (orderChanged) {
+                this.stuckAnchorPos = this.mech.position();
+                this.stuckSinceTick = now;
+                this.nextRepathTick = 0;
+            }
+
+            if (!this.mech.canChassisMoveForward()) {
+                this.mech.onPrepareForSquadMove();
+                this.mech.getNavigation().stop();
+                this.stuckSinceTick = now;
+                return;
+            }
+
+            int id = this.mech.getId();
+            double spreadX = (Math.floorMod(id, 3) - 1) * MOVE_SPREAD;
+            double spreadZ = (Math.floorMod(id / 3, 3) - 1) * MOVE_SPREAD;
+            double centerX = orderPos.getX() + 0.5D;
+            double centerY = orderPos.getY();
+            double centerZ = orderPos.getZ() + 0.5D;
+            double targetX = centerX + spreadX;
+            double targetZ = centerZ + spreadZ;
+
+            if (this.mech.distanceToSqr(targetX, centerY, targetZ) <= MOVE_ARRIVE_DIST_SQR
+                    || this.mech.distanceToSqr(centerX, centerY, centerZ) <= MOVE_ARRIVE_DIST_SQR) {
+                this.mech.clearSquadOrder();
+                this.mech.getNavigation().stop();
+                return;
+            }
+
+            if (this.mech.position().distanceToSqr(this.stuckAnchorPos) >= 0.35D * 0.35D) {
+                this.stuckAnchorPos = this.mech.position();
+                this.stuckSinceTick = now;
+            } else if (now - this.stuckSinceTick >= UNREACHABLE_TIMEOUT_TICKS) {
+                this.mech.clearSquadOrder();
+                this.mech.getNavigation().stop();
+                return;
+            }
+
+            LivingEntity combatTarget = this.mech.getTarget();
+            if (combatTarget == null || !combatTarget.isAlive() || combatTarget.isSpectator()) {
+                this.mech.getLookControl().setLookAt(targetX, centerY + 1.5D, targetZ, 24.0F, 24.0F);
+            }
+            if (orderChanged || now >= this.nextRepathTick || this.mech.getNavigation().isDone()) {
+                boolean started = this.mech.getNavigation().moveTo(targetX, centerY, targetZ, 1.08D);
+                if (!started) {
+                    started = this.mech.getNavigation().moveTo(centerX, centerY, centerZ, 1.08D);
+                }
+                if (!started) {
+                    Vec3 step = DefaultRandomPos.getPosTowards(
+                            this.mech, 16, 7, Vec3.atBottomCenterOf(orderPos), Math.PI / 2.0D
+                    );
+                    if (step != null) {
+                        this.mech.getNavigation().moveTo(step.x, step.y, step.z, 1.08D);
+                    }
+                }
+                this.nextRepathTick = now + REPATH_INTERVAL_TICKS;
+            }
+        }
+
+        private void tickFollow(int now) {
+            Player commander = this.resolveCommander();
+            if (commander == null) {
+                this.mech.getNavigation().stop();
+                return;
+            }
+            if (this.mech.distanceToSqr(commander) <= FOLLOW_STOP_DIST_SQR) {
+                this.mech.getNavigation().stop();
+                return;
+            }
+            if (now >= this.nextRepathTick || this.mech.getNavigation().isDone()) {
+                Vec3 fwd = Vec3.directionFromRotation(0.0F, commander.getYRot());
+                Vec3 right = new Vec3(-fwd.z, 0.0D, fwd.x);
+                double lateral = (Math.floorMod(this.mech.getId(), 3) - 1) * FOLLOW_LATERAL_SPACING;
+                Vec3 desired = commander.position()
+                        .add(fwd.scale(this.mech.getFormationForwardOffset()))
+                        .add(right.scale(lateral));
+                boolean started = this.mech.getNavigation().moveTo(desired.x, desired.y, desired.z, 1.05D);
+                if (!started) {
+                    this.mech.getNavigation().moveTo(commander, 1.05D);
+                }
+                this.nextRepathTick = now + REPATH_INTERVAL_TICKS;
+            }
+        }
+
+        @Nullable
+        private Player resolveCommander() {
+            UUID uuid = this.mech.getCommanderUuid();
+            if (uuid == null || !(this.mech.level() instanceof ServerLevel serverLevel)) {
+                return null;
+            }
+            Player player = serverLevel.getPlayerByUUID(uuid);
+            if (player == null || !player.isAlive() || player.isSpectator() || player.level() != serverLevel) {
+                return null;
+            }
+            return player;
+        }
     }
 
     @Override

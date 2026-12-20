@@ -3,6 +3,7 @@ package com.villagerwarfare.client.hud;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.villagerwarfare.VillagerWarfareMod;
 import com.villagerwarfare.client.input.ClientInputHandler;
+import com.villagerwarfare.client.input.TankClientController;
 import com.villagerwarfare.entity.mech.AbstractModularMechEntity;
 import com.villagerwarfare.item.AssaultRifleItem;
 import com.villagerwarfare.item.IFirearmItem;
@@ -50,6 +51,7 @@ public final class FirearmCrosshairHud {
                 || mc.options.hideGui
                 || mc.screen != null
                 || mc.player.isSpectator()
+                || TankClientController.isLocalPlayerPilotingTank(mc)
                 || !mc.options.getCameraType().isFirstPerson()
                 || mc.getDebugOverlay().showDebugScreen()) {
             return;
@@ -97,6 +99,7 @@ public final class FirearmCrosshairHud {
                 || mc.options.hideGui
                 || mc.screen != null
                 || mc.player.isSpectator()
+                || TankClientController.isLocalPlayerPilotingTank(mc)
                 || !mc.options.getCameraType().isFirstPerson()
                 || mc.getDebugOverlay().showDebugScreen()) {
             return;

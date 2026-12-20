@@ -35,6 +35,34 @@ public final class CombatFacingGuard {
         return isFacingPos(attacker, target.getBoundingBox().getCenter(), maxAngleDeg);
     }
 
+    /**
+     * Move-and-shoot facing check for advancing infantry: verifies head aim aligns within
+     * {@code maxHeadAngleDeg} and the target sits within a realistic {@code ±maxBodyArcDeg}
+     * frontal/flank shoulder-fire sector relative to walking direction.
+     */
+    public static boolean isHeadFacingForMovingFire(
+            LivingEntity attacker,
+            Entity target,
+            float maxHeadAngleDeg,
+            float maxBodyArcDeg
+    ) {
+        Vec3 targetPos = target.getBoundingBox().getCenter();
+        double dx = targetPos.x - attacker.getX();
+        double dz = targetPos.z - attacker.getZ();
+        if (dx * dx + dz * dz < 1.0E-4D) {
+            return true;
+        }
+        float desiredYaw = yawTo(attacker, targetPos);
+        return Math.abs(Mth.wrapDegrees(desiredYaw - attacker.yHeadRot)) <= maxHeadAngleDeg
+                && Math.abs(Mth.wrapDegrees(desiredYaw - attacker.yBodyRot)) <= maxBodyArcDeg;
+    }
+
+    public static void trackHeadTowardTarget(Mob mob, Entity target, float maxHeadTurnDeg, float maxPitchTurnDeg) {
+        mob.getLookControl().setLookAt(target, maxHeadTurnDeg, maxPitchTurnDeg);
+        float desiredYaw = yawTo(mob, target.getBoundingBox().getCenter());
+        mob.yHeadRot = Mth.approachDegrees(mob.yHeadRot, desiredYaw, maxHeadTurnDeg);
+    }
+
     public static void turnBodyTowardTarget(Mob mob, Entity target, float maxYawTurnDeg, float maxPitchTurnDeg) {
         mob.getLookControl().setLookAt(target, maxYawTurnDeg, maxPitchTurnDeg);
         float desiredYaw = yawTo(mob, target.getBoundingBox().getCenter());

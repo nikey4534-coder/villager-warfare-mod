@@ -14,6 +14,7 @@ import com.villagerwarfare.combat.UnitTag;
 import com.villagerwarfare.combat.UnitTagHelper;
 import com.villagerwarfare.entity.common.Faction;
 import com.villagerwarfare.entity.common.IFactionUnit;
+import com.villagerwarfare.entity.common.SquadOrderMode;
 import com.villagerwarfare.entity.projectile.BaseShellEntity;
 import com.villagerwarfare.entity.projectile.GuidedMissileEntity;
 import com.villagerwarfare.entity.projectile.ShellStats;
@@ -415,19 +416,25 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
+        this.goalSelector.addGoal(1, new MechSquadOrderGoal(this, MechSquadOrderGoal.PriorityBand.MOVE_TO));
         this.goalSelector.addGoal(2, new BastionCombatGoal(this));
+        this.goalSelector.addGoal(3, new MechSquadOrderGoal(this, MechSquadOrderGoal.PriorityBand.FOLLOW));
         this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 0.72D) {
             @Override
             public boolean canUse() {
                 return !BastionMechEntity.this.isUnderModification()
+                        && BastionMechEntity.this.getTarget() == null
                         && BastionMechEntity.this.getDeployState() == DEPLOY_STOWED
+                        && BastionMechEntity.this.getSquadOrderMode() == SquadOrderMode.NONE
                         && super.canUse();
             }
 
             @Override
             public boolean canContinueToUse() {
                 return !BastionMechEntity.this.isUnderModification()
+                        && BastionMechEntity.this.getTarget() == null
                         && BastionMechEntity.this.getDeployState() == DEPLOY_STOWED
+                        && BastionMechEntity.this.getSquadOrderMode() == SquadOrderMode.NONE
                         && super.canContinueToUse();
             }
         });
@@ -603,8 +610,39 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
                 SoundEvents.PISTON_CONTRACT, SoundSource.HOSTILE, 1.25F, 0.78F);
     }
 
+    @Override
+    protected void onSquadOrderIssued(SquadOrderMode mode, @Nullable BlockPos targetPos) {
+        if (!(this.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        if (mode == SquadOrderMode.MOVE_TO) {
+            if (this.getDeployState() == DEPLOY_ANCHORED || this.getDeployState() == DEPLOY_DEPLOYING) {
+                this.beginUndeploying(serverLevel);
+            }
+        } else if (mode == SquadOrderMode.FOLLOW && this.getCommanderUuid() != null) {
+            Player commander = serverLevel.getPlayerByUUID(this.getCommanderUuid());
+            if (commander != null && this.distanceToSqr(commander) > 10.0D * 10.0D) {
+                if (this.getDeployState() == DEPLOY_ANCHORED || this.getDeployState() == DEPLOY_DEPLOYING) {
+                    this.beginUndeploying(serverLevel);
+                }
+            }
+        }
+    }
+
+    @Override
+    protected void onPrepareForSquadMove() {
+        if (this.level() instanceof ServerLevel serverLevel
+                && (this.getDeployState() == DEPLOY_ANCHORED || this.getDeployState() == DEPLOY_DEPLOYING)) {
+            this.beginUndeploying(serverLevel);
+        }
+    }
+
     private void tickDeployStateMachine(ServerLevel serverLevel) {
         byte state = this.getDeployState();
+        if (this.hasActiveMoveOrder() && (state == DEPLOY_DEPLOYING || state == DEPLOY_ANCHORED)) {
+            this.beginUndeploying(serverLevel);
+            state = this.getDeployState();
+        }
         if (state == DEPLOY_DEPLOYING) {
             this.getNavigation().stop();
             this.deployTimerTicks++;
@@ -1391,7 +1429,8 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
 
         BastionCombatGoal(BastionMechEntity mech) {
             this.mech = mech;
-            this.setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+            // Claim Flag.LOOK only so arm & shoulder weapons keep firing during MechSquadOrderGoal (Flag.MOVE)
+            this.setFlags(EnumSet.of(Flag.LOOK));
         }
 
         @Override
@@ -1409,8 +1448,10 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
 
         @Override
         public boolean canContinueToUse() {
-            return this.canUse()
-                    || (!this.mech.isUnderModification() && this.mech.isAnyGatlingSweepingHot());
+            if (this.mech.isUnderModification()) {
+                return false;
+            }
+            return this.canUse() || this.mech.isAnyGatlingSweepingHot();
         }
 
         @Override
@@ -1422,7 +1463,9 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
 
         @Override
         public void stop() {
-            this.mech.getNavigation().stop();
+            if (!this.mech.hasActiveMoveOrder()) {
+                this.mech.getNavigation().stop();
+            }
             this.mech.clearCombatBodyLock();
             this.mech.rightArm.resetCombatState(this.mech.entityData);
             this.mech.leftArm.resetCombatState(this.mech.entityData);
@@ -1454,30 +1497,41 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
                 }
             }
 
-            this.tickDeployPolicy(level, primary, hasPrimary);
+            boolean movingByOrder = this.mech.hasActiveMoveOrder();
+
+            this.tickDeployPolicy(level, primary, hasPrimary, movingByOrder);
             byte deployState = this.mech.getDeployState();
             boolean anchored = deployState == DEPLOY_ANCHORED;
             boolean inTransition = deployState == DEPLOY_DEPLOYING || deployState == DEPLOY_UNDEPLOYING;
 
-            if (hasPrimary) {
-                this.updateMovementStance(primary, deployState);
+            if (movingByOrder) {
+                if (this.mech.isActivelySteeringAlongPath()) {
+                    this.mech.clearCombatBodyLock();
+                }
+                if (hasPrimary) {
+                    this.mech.getLookControl().setLookAt(primary, 20.0F, 20.0F);
+                }
             } else {
-                this.mech.getNavigation().stop();
-            }
+                if (hasPrimary) {
+                    this.updateMovementStance(primary, deployState);
+                } else {
+                    this.mech.getNavigation().stop();
+                }
 
-            if (hasPrimary && this.mech.isActivelySteeringAlongPath()) {
-                this.mech.clearCombatBodyLock();
-                this.mech.getLookControl().setLookAt(primary, 20.0F, 20.0F);
-            } else if (hasPrimary) {
-                double distSqr = this.mech.distanceToSqr(primary);
-                float turnSpeed = inTransition ? 3.0F
-                        : (anchored ? (distSqr <= 64.0D ? 6.0F : 4.0F) : (distSqr <= 64.0D ? 12.0F : 8.0F));
-                CombatFacingGuard.turnBodyTowardTarget(this.mech, primary, turnSpeed, 20.0F);
-                this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
-            } else if (anchored || this.mech.isAnyChainfistFinishingSwing()) {
-                this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
-            } else {
-                this.mech.clearCombatBodyLock();
+                if (hasPrimary && this.mech.isActivelySteeringAlongPath()) {
+                    this.mech.clearCombatBodyLock();
+                    this.mech.getLookControl().setLookAt(primary, 20.0F, 20.0F);
+                } else if (hasPrimary) {
+                    double distSqr = this.mech.distanceToSqr(primary);
+                    float turnSpeed = inTransition ? 3.0F
+                            : (anchored ? (distSqr <= 64.0D ? 6.0F : 4.0F) : (distSqr <= 64.0D ? 12.0F : 8.0F));
+                    CombatFacingGuard.turnBodyTowardTarget(this.mech, primary, turnSpeed, 20.0F);
+                    this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
+                } else if (anchored || this.mech.isAnyChainfistFinishingSwing()) {
+                    this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
+                } else {
+                    this.mech.clearCombatBodyLock();
+                }
             }
 
             this.mech.tickDualMeleeArms(level, hasPrimary ? primary : null, this.meleeState);
@@ -1509,8 +1563,15 @@ public class BastionMechEntity extends AbstractModularMechEntity implements IRai
             if (this.beaconCooldown > 0) this.beaconCooldown--;
         }
 
-        private void tickDeployPolicy(ServerLevel level, @Nullable LivingEntity primary, boolean hasPrimary) {
+        private void tickDeployPolicy(ServerLevel level, @Nullable LivingEntity primary, boolean hasPrimary, boolean movingByOrder) {
             byte state = this.mech.getDeployState();
+            if (movingByOrder) {
+                // Highest-priority MOVE_TO forbids auto-deploying and forces immediate unpack if anchored
+                if (state == DEPLOY_ANCHORED || state == DEPLOY_DEPLOYING) {
+                    this.mech.beginUndeploying(level);
+                }
+                return;
+            }
             if (state == DEPLOY_STOWED) {
                 if (!hasPrimary || !this.mech.onGround() || !this.mech.hasAnyRangedOrBackWeapon()) {
                     return;

@@ -7,12 +7,14 @@ import com.villagerwarfare.client.screen.MechModScreen;
 import com.villagerwarfare.client.screen.WeaponModScreen;
 import com.villagerwarfare.combat.RaycastHelper;
 import com.villagerwarfare.entity.mech.AbstractModularMechEntity;
+import com.villagerwarfare.item.BallisticRiotShieldItem;
 import com.villagerwarfare.item.IFirearmItem;
 import com.villagerwarfare.item.IModifiableWeapon;
 import com.villagerwarfare.item.attachment.OpticStyle;
 import com.villagerwarfare.network.C2SOpenMechModPayload;
 import com.villagerwarfare.network.C2SOpenWeaponModPayload;
 import com.villagerwarfare.network.C2SReloadWeaponPayload;
+import com.villagerwarfare.network.C2SShieldBashPayload;
 import com.villagerwarfare.network.C2SWeaponTriggerPayload;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
@@ -56,6 +58,13 @@ public final class ClientInputHandler {
             "key.categories.villagerwarfare"
     );
 
+    public static final KeyMapping SHIELD_BASH_KEY = new KeyMapping(
+            "key.villagerwarfare.shield_bash",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_V,
+            "key.categories.villagerwarfare"
+    );
+
     private static boolean lastSentFiring = false;
     private static boolean lastSentAiming = false;
     private static boolean queuedAttackTap = false;
@@ -78,6 +87,7 @@ public final class ClientInputHandler {
 
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(RELOAD_KEY);
+        event.register(SHIELD_BASH_KEY);
     }
 
     public static float getInterpolatedAdsProgress(float partialTick) {
@@ -145,7 +155,8 @@ public final class ClientInputHandler {
 
     public static void onClientTickPre(ClientTickEvent.Pre event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null || mc.screen != null || mc.player.isSpectator()) {
+        if (mc.player == null || mc.level == null || mc.screen != null || mc.player.isSpectator()
+                || TankClientController.isLocalPlayerPilotingTank(mc)) {
             hoveredModifiableMech = null;
             return;
         }
@@ -163,7 +174,8 @@ public final class ClientInputHandler {
 
     public static void onInteractionKeyTriggered(InputEvent.InteractionKeyMappingTriggered event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.screen != null || mc.player.isSpectator()) {
+        if (mc.player == null || mc.screen != null || mc.player.isSpectator()
+                || TankClientController.isLocalPlayerPilotingTank(mc)) {
             return;
         }
         ItemStack mainHand = mc.player.getMainHandItem();
@@ -198,12 +210,37 @@ public final class ClientInputHandler {
             resetClientAdsState();
             return;
         }
+        if (TankClientController.isLocalPlayerPilotingTank(mc)) {
+            if (lastSentFiring || lastSentAiming) {
+                lastSentFiring = false;
+                lastSentAiming = false;
+                PacketDistributor.sendToServer(new C2SWeaponTriggerPayload(false, false));
+            }
+            resetClientAdsState();
+            while (RELOAD_KEY.consumeClick()) {
+                // ignore firearm reload while piloting tank
+            }
+            while (SHIELD_BASH_KEY.consumeClick()) {
+                // ignore shield bash while piloting tank
+            }
+            return;
+        }
 
         while (RELOAD_KEY.consumeClick()) {
             boolean holdingFirearm = mc.player.getMainHandItem().getItem() instanceof IFirearmItem
                     || mc.player.getOffhandItem().getItem() instanceof IFirearmItem;
             if (holdingFirearm) {
                 PacketDistributor.sendToServer(C2SReloadWeaponPayload.INSTANCE);
+            }
+        }
+
+        while (SHIELD_BASH_KEY.consumeClick()) {
+            if (mc.screen == null && !mc.player.isSpectator()) {
+                boolean holdingShield = mc.player.getMainHandItem().getItem() instanceof BallisticRiotShieldItem
+                        || mc.player.getOffhandItem().getItem() instanceof BallisticRiotShieldItem;
+                if (holdingShield) {
+                    PacketDistributor.sendToServer(C2SShieldBashPayload.INSTANCE);
+                }
             }
         }
 
@@ -312,7 +349,7 @@ public final class ClientInputHandler {
 
     public static void onMovementInputUpdate(MovementInputUpdateEvent event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || event.getEntity() != mc.player) {
+        if (mc.player == null || event.getEntity() != mc.player || TankClientController.isLocalPlayerPilotingTank(mc)) {
             return;
         }
         if (!isActivelyAimingNow(mc) && adsProgress <= 0.05F) {
@@ -344,7 +381,8 @@ public final class ClientInputHandler {
     }
 
     public static void onComputeFovModifier(ComputeFovModifierEvent event) {
-        if (adsProgress <= 0.001F || activeOptic == null) {
+        if (adsProgress <= 0.001F || activeOptic == null
+                || TankClientController.isLocalPlayerPilotingTank(Minecraft.getInstance())) {
             return;
         }
         ItemStack mainHand = event.getPlayer().getMainHandItem();
@@ -357,7 +395,8 @@ public final class ClientInputHandler {
     }
 
     public static void onCalculatePlayerTurn(CalculatePlayerTurnEvent event) {
-        if (adsProgress <= 0.01F || activeOptic == null) {
+        if (adsProgress <= 0.01F || activeOptic == null
+                || TankClientController.isLocalPlayerPilotingTank(Minecraft.getInstance())) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();

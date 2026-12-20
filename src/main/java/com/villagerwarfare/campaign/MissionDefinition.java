@@ -104,6 +104,7 @@ public final class MissionDefinition {
         public double x;
         public double y;
         public double z;
+        public boolean holdPosition;
     }
 
     public static String resolveId(@Nullable String rawId) {

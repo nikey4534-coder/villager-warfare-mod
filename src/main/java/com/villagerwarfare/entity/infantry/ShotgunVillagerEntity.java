@@ -77,8 +77,10 @@ public class ShotgunVillagerEntity extends AbstractInfantryEntity {
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
-        this.goalSelector.addGoal(2, new ShotgunCombatGoal(this, 1.12D, 15.0F, 5.5F));
-        this.goalSelector.addGoal(3, new SquadCommandGoal(this));
+        this.goalSelector.addGoal(1, new SquadCommandGoal(this, SquadCommandGoal.PriorityBand.MOVE_TO));
+        this.goalSelector.addGoal(2, new ShotgunCombatMoveGoal(this, 1.12D, 15.0F, 5.5F));
+        this.goalSelector.addGoal(2, new ShotgunFireControlGoal(this, 15.0F));
+        this.goalSelector.addGoal(3, new SquadCommandGoal(this, SquadCommandGoal.PriorityBand.FOLLOW));
         this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 0.85D));
         this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 8.0F));
         this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
@@ -111,8 +113,13 @@ public class ShotgunVillagerEntity extends AbstractInfantryEntity {
     }
 
     public boolean fireShotgunAt(LivingEntity target) {
-        if (!(this.level() instanceof ServerLevel serverLevel)
-                || !CombatFacingGuard.isFacingTarget(this, target, CombatFacingGuard.DEFAULT_RANGED_MAX_ANGLE_DEG)) {
+        if (!(this.level() instanceof ServerLevel serverLevel)) {
+            return false;
+        }
+        boolean facingOk = this.hasActiveMoveOrder()
+                ? CombatFacingGuard.isHeadFacingForMovingFire(this, target, 28.0F, 110.0F)
+                : CombatFacingGuard.isFacingTarget(this, target, CombatFacingGuard.DEFAULT_RANGED_MAX_ANGLE_DEG);
+        if (!facingOk) {
             return false;
         }
         Vec3 eyePos = new Vec3(this.getX(), this.getY() + 1.32D, this.getZ());
@@ -191,7 +198,11 @@ public class ShotgunVillagerEntity extends AbstractInfantryEntity {
                 .triggerableAnim("fire_pump", FIRE_PUMP_ANIM));
     }
 
-    private static class ShotgunCombatGoal extends Goal {
+    /**
+     * Handles combat positioning & strafing only (Flag.MOVE). Immediately yields movement to
+     * {@link SquadCommandGoal} MOVE_TO while {@link ShotgunFireControlGoal} continues firing on the move.
+     */
+    private static class ShotgunCombatMoveGoal extends Goal {
         private final ShotgunVillagerEntity mob;
         private final double moveSpeed;
         private final float engageRangeSqr;
@@ -199,29 +210,30 @@ public class ShotgunVillagerEntity extends AbstractInfantryEntity {
         private int strafeTicks = 0;
         private boolean strafeLeft = false;
 
-        ShotgunCombatGoal(ShotgunVillagerEntity mob, double moveSpeed, float engageRange, float minRange) {
+        ShotgunCombatMoveGoal(ShotgunVillagerEntity mob, double moveSpeed, float engageRange, float minRange) {
             this.mob = mob;
             this.moveSpeed = moveSpeed;
             this.engageRangeSqr = engageRange * engageRange;
             this.minRangeSqr = minRange * minRange;
-            this.setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+            this.setFlags(EnumSet.of(Flag.MOVE));
         }
 
         @Override
         public boolean canUse() {
+            if (this.mob.hasActiveMoveOrder()) {
+                return false;
+            }
             LivingEntity target = this.mob.getTarget();
             return target != null && target.isAlive();
         }
 
         @Override
-        public void start() {
-            this.mob.setAiming(true);
-            this.mob.ensureMinFireDelay(AIM_STARTUP_TICKS);
+        public boolean canContinueToUse() {
+            return this.canUse();
         }
 
         @Override
         public void stop() {
-            this.mob.setAiming(false);
             this.mob.getNavigation().stop();
             this.mob.getMoveControl().strafe(0.0F, 0.0F);
         }
@@ -240,8 +252,6 @@ public class ShotgunVillagerEntity extends AbstractInfantryEntity {
 
             double distSqr = this.mob.distanceToSqr(target);
             boolean canSee = this.mob.getSensing().hasLineOfSight(target);
-
-            CombatFacingGuard.turnBodyTowardTarget(this.mob, target, CombatFacingGuard.DEFAULT_TURN_SPEED_DEG, 35.0F);
             boolean facingTarget = CombatFacingGuard.isFacingTarget(this.mob, target, CombatFacingGuard.DEFAULT_RANGED_MAX_ANGLE_DEG);
 
             if (canSee && distSqr <= this.engageRangeSqr * 1.35D && !facingTarget) {
@@ -261,8 +271,72 @@ public class ShotgunVillagerEntity extends AbstractInfantryEntity {
                 float sideways = this.strafeLeft ? 0.42F : -0.42F;
                 this.mob.getMoveControl().strafe(forward, sideways);
             }
+        }
+    }
 
-            if (canSee && facingTarget && distSqr <= this.engageRangeSqr * 1.35D && this.mob.isShotReady()) {
+    /**
+     * Independent aim & firing goal (Flag.LOOK only): stays active during MOVE_TO orders so
+     * Shotgun Villagers continuously track and shoot enemies while advancing to the waypoint.
+     */
+    private static class ShotgunFireControlGoal extends Goal {
+        private final ShotgunVillagerEntity mob;
+        private final float fireRangeSqr;
+
+        ShotgunFireControlGoal(ShotgunVillagerEntity mob, float engageRange) {
+            this.mob = mob;
+            this.fireRangeSqr = engageRange * engageRange * 1.35F;
+            this.setFlags(EnumSet.of(Flag.LOOK));
+        }
+
+        @Override
+        public boolean canUse() {
+            LivingEntity target = this.mob.getTarget();
+            return target != null && target.isAlive() && !target.isSpectator();
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return this.canUse();
+        }
+
+        @Override
+        public void start() {
+            this.mob.setAiming(true);
+            this.mob.ensureMinFireDelay(AIM_STARTUP_TICKS);
+        }
+
+        @Override
+        public void stop() {
+            this.mob.setAiming(false);
+        }
+
+        @Override
+        public boolean requiresUpdateEveryTick() {
+            return true;
+        }
+
+        @Override
+        public void tick() {
+            LivingEntity target = this.mob.getTarget();
+            if (target == null || !target.isAlive()) {
+                return;
+            }
+
+            double distSqr = this.mob.distanceToSqr(target);
+            boolean canSee = this.mob.getSensing().hasLineOfSight(target);
+            boolean movingOrder = this.mob.hasActiveMoveOrder();
+
+            if (movingOrder) {
+                CombatFacingGuard.trackHeadTowardTarget(this.mob, target, 40.0F, 35.0F);
+            } else {
+                CombatFacingGuard.turnBodyTowardTarget(this.mob, target, CombatFacingGuard.DEFAULT_TURN_SPEED_DEG, 35.0F);
+            }
+
+            boolean facingOk = movingOrder
+                    ? CombatFacingGuard.isHeadFacingForMovingFire(this.mob, target, 28.0F, 110.0F)
+                    : CombatFacingGuard.isFacingTarget(this.mob, target, CombatFacingGuard.DEFAULT_RANGED_MAX_ANGLE_DEG);
+
+            if (canSee && facingOk && distSqr <= this.fireRangeSqr && this.mob.isShotReady()) {
                 this.mob.fireShotgunAt(target);
             }
         }

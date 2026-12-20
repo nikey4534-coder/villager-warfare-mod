@@ -89,6 +89,16 @@ REAR_POD_CZ = 44.4           # Z in [+18.4, +70.4] -> Tank L = 140.8 px (8.80 b)
 REAR_ARM_EXT_X = 5.5
 REAR_POD_SLIDE_Z = 9.5
 
+# Built-in mid-hull side sponson ~270° (282°) flip-over stabilizer legs
+SIDE_LEG_PIVOT_X = 34.5
+SIDE_LEG_PIVOT_Y = 22.5
+SIDE_LEG_SLIDE_CLEAR_X = 16.0   # slides out during flip to clear hull & turret by >7 px
+SIDE_LEG_SLIDE_LOCKED_X = 3.8   # retracts connecting girder back inside hull so flipped leg docks flush!
+SIDE_LEG_FLIP_DEG = 282.0       # ~270°+12° outward-over flip: sloped brace leg angling down into earth
+SIDE_LEG_JACK_EXT_X = -5.058    # exact solved local -X extension for pad Y_min = 0.00 px at chassis -3.0 px
+SIDE_LEG_JACK_EXT_Y = -9.6      # local -Y outward extension thrusting footpad cleanly out of nose
+SIDE_LEG_PAD_COUNTER_Z = -12.0  # counter-levels footpad flat onto Y = 0.00 px
+
 # -----------------------------------------------------------------------------
 # Pixel-Art Procedural Painters
 # -----------------------------------------------------------------------------
@@ -502,18 +512,89 @@ def build_hull(model: GeoModelBuilder) -> None:
             face_painters={"north": matte(GLOW_AMBER, noise=0, emissive=True)},
         )
 
-    # Heavy broad mid-hull armored waist & side sponsons (eliminates skinny 'I-beam' waist between pods!)
-    box_centered(model, "hull_armor", 0.0, 10.5, 0.0, 54.0, 24.0, 24.0, gunmetal_ribbed(horizontal=True))
-    for sx in (-1.0, 1.0):
-        # Broad stepped armored side sponson / auxiliary fuel & stowage cheek (reaches X=±35.5 in Z∈[-15,+15])
-        box_centered(model, "hull_armor", sx * 28.5, 11.5, 0.0, 12.0, 20.5, 22.0, camo_olive_framed(border_w=2))
-        box_centered(model, "hull_armor", sx * 34.2, 13.0, 0.0, 3.6, 15.0, 16.0, matte(ARMOR_SLATE, rivets=True))
-        box_centered(model, "hull_armor", sx * 26.0, 30.8, 0.0, 15.0, 4.6, 22.0, matte(GUNMETAL, rivets=True))
-        # Heavy forward/rear transition fillets seamlessly linking mid-sponson to front/rear track sockets
-        box_centered(model, "hull_armor", sx * 22.2, 12.0, -14.5, 7.6, 21.0, 11.0, camo_olive_framed(border_w=1))
-        box_centered(model, "hull_armor", sx * 22.2, 12.0, 14.5, 7.6, 21.0, 11.0, camo_olive_framed(border_w=1))
-        # Lower armored sponson belly skirt
-        box_centered(model, "hull_armor", sx * 27.0, 9.5, 0.0, 11.0, 3.8, 28.0, matte(GUNMETAL_DARK))
+    # Heavy broad mid-hull armored waist & recessed mechanical docking bays for built-in flipping legs
+    box_centered(model, "hull_armor", 0.0, 10.5, 0.0, 46.4, 24.0, 24.0, gunmetal_ribbed(horizontal=True))
+    for is_left in (True, False):
+        sx = 1.0 if is_left else -1.0
+        sfx = "l" if is_left else "r"
+        outer_face = "east" if is_left else "west"
+        slide_bone = f"side_leg_slide_{sfx}"
+        flip_bone = f"side_leg_flip_{sfx}"
+        jack_bone = f"side_leg_jack_{sfx}"
+        pad_bone = f"side_leg_pad_{sfx}"
+
+        # Recessed mechanical docking bay on hull side (exposed during flip; flipped leg docks flush against X=±23.2!)
+        box_centered(model, "hull_armor", sx * 21.8, 11.0, 0.0, 3.6, 21.5, 22.4, matte(GUNMETAL_DARK, rivets=True))
+        box_centered(model, "hull_armor", sx * 20.5, 30.8, 0.0, 4.4, 4.6, 22.0, matte(GUNMETAL, rivets=True))
+        # Twin glowing cyan/amber hydraulic lock beacons inside recessed docking bay
+        box_centered(
+            model, "hull_armor", sx * 23.4, 26.8, -7.8, 1.0, 3.2, 2.2,
+            matte(GUNMETAL_DARK), face_painters={outer_face: matte(GLOW_CYAN_GREEN, noise=0, emissive=True)},
+        )
+        box_centered(
+            model, "hull_armor", sx * 23.4, 26.8, 7.8, 1.0, 3.2, 2.2,
+            matte(GUNMETAL_DARK), face_painters={outer_face: matte(GLOW_AMBER, noise=0, emissive=True)},
+        )
+        # Guide rail housing collar & lower armored docking sill on hull
+        box_centered(model, "hull_armor", sx * 23.2, 19.0, 0.0, 2.4, 7.2, 14.0, matte(ARMOR_SLATE, rivets=True))
+        box_centered(model, "hull_armor", sx * 22.4, 9.5, 0.0, 4.0, 3.6, 26.0, matte(GUNMETAL_DARK))
+        # Heavy forward/rear transition fillets framing the Z∈[-11.4, +11.4] docking pocket cleanly
+        box_centered(model, "hull_armor", sx * 22.2, 12.0, -15.8, 7.6, 21.0, 8.4, camo_olive_framed(border_w=1))
+        box_centered(model, "hull_armor", sx * 22.2, 12.0, 15.8, 7.6, 21.0, 8.4, camo_olive_framed(border_w=1))
+
+        # 1. Telescoping Outrigger Slide Girder & Outer Hinge Axle (side_leg_slide_l/r)
+        # Extends +16.0 px to clear hull during 282° flip, then retracts back to +3.8 px completely hidden inside hull & leg!
+        box_centered(model, slide_bone, sx * 24.5, 19.6, 0.0, 20.6, 5.2, 10.2, matte(ARMOR_SLATE, rivets=True))
+        for pz in (-6.6, 6.6):
+            box_centered(model, slide_bone, sx * 24.5, 20.9, pz, 20.2, 2.6, 2.4, matte(STEEL_PISTON))
+        # Compact outer hinge axle drum (sits strictly inside leg body when retracted flush!)
+        box_centered(model, slide_bone, sx * SIDE_LEG_PIVOT_X, SIDE_LEG_PIVOT_Y - 2.6, 0.0, 4.0, 5.2, 21.4, matte(GUNMETAL_DARK, rivets=True))
+        box_centered(model, slide_bone, sx * SIDE_LEG_PIVOT_X, SIDE_LEG_PIVOT_Y - 1.8, 0.0, 4.6, 3.6, 22.6, matte(STEEL_PISTON))
+
+        # 2. Built-In Mid-Hull Side Sponson -> 282° Flipping Armored Stabilizer Leg (side_leg_flip_l/r)
+        # Identical silhouette to classic Tank Mode at 0°!
+        box_centered(model, flip_bone, sx * 28.5, 11.5, 0.0, 12.0, 20.5, 22.0, camo_olive_framed(border_w=2))
+        box_centered(model, flip_bone, sx * 34.2, 13.0, 0.0, 3.6, 15.0, 16.0, matte(ARMOR_SLATE, rivets=True))
+        box_centered(model, flip_bone, sx * 28.5, 30.8, 0.0, 12.0, 4.6, 22.0, matte(GUNMETAL, rivets=True))
+        # Lower armored collar & hazard nose trim (becomes outer sloped nose of flipped leg!)
+        box_centered(
+            model, flip_bone, sx * 28.5, 10.6, 0.0, 11.6, 2.0, 20.8,
+            matte(GUNMETAL_DARK, rivets=True),
+            face_painters={"down": hazard(stripe_w=2)},
+        )
+        # Glowing cyan/amber hydraulic pressure lock indicators on front & rear cheeks of leg
+        for sz, fkey in ((-11.1, "north"), (11.1, "south")):
+            box_centered(
+                model, flip_bone, sx * 28.5, 13.0, sz, 5.2, 2.4, 1.0,
+                matte(GUNMETAL_DARK), face_painters={fkey: matte(GLOW_CYAN_GREEN, noise=0, emissive=True)},
+            )
+            box_centered(
+                model, flip_bone, sx * 28.5, 16.0, sz, 3.8, 1.8, 1.0,
+                matte(GUNMETAL_DARK), face_painters={fkey: matte(GLOW_AMBER, noise=0, emissive=True)},
+            )
+        # Recessed underside hydraulic sleeve on inner face (tucked flush against hull at 0°)
+        box_centered(model, flip_bone, sx * 23.2, 12.5, 0.0, 2.0, 17.5, 18.0, matte(GUNMETAL_DARK, rivets=True))
+
+        # 3. Telescoping Outer Hydraulic Jack Shaft (side_leg_jack_l/r; stowed inside sponson at 0°)
+        box_centered(model, jack_bone, sx * 27.8, 14.2, 0.0, 7.6, 11.0, 13.6, matte(GUNMETAL, rivets=True))
+        for pz in (-4.4, 4.4):
+            box_centered(model, jack_bone, sx * 27.6, 13.4, pz, 4.2, 12.2, 3.8, matte(STEEL_PISTON))
+
+        # 4. Articulated 4-Claw Hazard Ground Anchor Footpad (side_leg_pad_l/r; counter-levels flat to Y=0.00 px!)
+        box_centered(
+            model, pad_bone, sx * 23.8, 11.8, 0.0, 2.8, 14.8, 19.6,
+            matte(ARMOR_SLATE, rivets=True),
+            face_painters={
+                "north": hazard(stripe_w=2),
+                "south": hazard(stripe_w=2),
+                "down": hazard(stripe_w=2),
+                "up": hazard(stripe_w=2),
+            },
+        )
+        for cy_off in (-6.0, 6.0):
+            for cz_off in (-7.4, 7.4):
+                box_centered(model, pad_bone, sx * 24.4, 19.2 + cy_off - 2.0, cz_off, 4.0, 4.2, 4.6, matte(GUNMETAL_DARK))
+        box_centered(model, pad_bone, sx * 25.6, 15.0, 0.0, 3.4, 8.4, 11.0, matte(GUNMETAL, rivets=True))
 
     # Massive armored hydraulic sponson sockets at Z = ±44.4 (tall & wide, zero daylight gap to pods!)
     for sx in (-1.0, 1.0):
@@ -996,13 +1077,6 @@ def build_turret(model: GeoModelBuilder) -> None:
             face_painters={side_face: energy_rail_glow(bright=True)},
         )
 
-    # Star-shaped muzzle flash (default scale [0,0,0], briefly popped in fire_siege animation)
-    box_centered(model, "siege_muzzle_flash", 0.0, 45.0, -73.0, 14.0, 14.0, 10.0, matte(GLOW_CYAN_GREEN, noise=0, emissive=True))
-    box_centered(model, "siege_muzzle_flash", 0.0, 43.0, -72.0, 18.0, 6.0, 6.0, matte(GLOW_CORE, noise=0, emissive=True),
-                 pivot=[0.0, 52.0, -72.0], rotation=[0.0, 0.0, 45.0])
-    box_centered(model, "siege_muzzle_flash", 0.0, 43.0, -72.0, 18.0, 6.0, 6.0, matte(GLOW_CORE, noise=0, emissive=True),
-                 pivot=[0.0, 52.0, -72.0], rotation=[0.0, 0.0, -45.0])
-
 
 # -----------------------------------------------------------------------------
 # 4. Animations (.animation.json)
@@ -1012,11 +1086,21 @@ def _eased(vec: List[float], easing: str = "easeInOutSine") -> Dict:
 
 
 def _track_deploy_keys() -> Tuple[Dict, Dict, Dict, Dict]:
-    """Return bone animation dicts for idle, deploy (0->1.5s), siege_idle, and undeploy (0->1.5s)."""
+    """Return bone animation dicts for idle, 5-beat deploy (0->2.0s), siege_idle, and asymmetric undeploy (0->1.6s)."""
     deploy_bones: Dict[str, Dict] = {}
     siege_idle_bones: Dict[str, Dict] = {}
     undeploy_bones: Dict[str, Dict] = {}
     idle_bones: Dict[str, Dict] = {}
+
+    wheel_parts = ("sprocket_f", "wheel_1", "wheel_2", "wheel_3", "sprocket_r")
+    # Track swing angles (verified against GeckoLib 4 bytecode: ry < 0 swings -Z toward +X left!)
+    # (tag, arm_ext_x, yaw_deg, pod_slide_z, wheel_roll_deg)
+    track_cfg = [
+        ("fl",  FRONT_ARM_EXT_X, -TRACK_SWING_DEG, FRONT_POD_SLIDE_Z,  95.0),
+        ("fr", -FRONT_ARM_EXT_X,  TRACK_SWING_DEG, FRONT_POD_SLIDE_Z,  95.0),
+        ("rl",  REAR_ARM_EXT_X,   TRACK_SWING_DEG, REAR_POD_SLIDE_Z,  -95.0),
+        ("rr", -REAR_ARM_EXT_X,  -TRACK_SWING_DEG, REAR_POD_SLIDE_Z,  -95.0),
+    ]
 
     def set_stowed_defaults(b: Dict[str, Dict]) -> None:
         b["chassis"] = {"position": {"0.0": [0, 0, 0]}}
@@ -1035,16 +1119,28 @@ def _track_deploy_keys() -> Tuple[Dict, Dict, Dict, Dict]:
         b["siege_barrel_stage2"] = {"position": {"0.0": [0, 0, 32.0]}}
         b["siege_energy_rails"] = {"scale": {"0.0": [0, 0, 0]}}
         b["siege_energy_rails_pulse"] = {"scale": {"0.0": [0, 0, 0]}}
-        b["siege_muzzle_flash"] = {"scale": {"0.0": [0, 0, 0]}}
         for tag in ("fl", "fr", "rl", "rr"):
             b[f"track_{tag}_arm"] = {"position": {"0.0": [0, 0, 0]}}
             b[f"track_{tag}_yaw"] = {"rotation": {"0.0": [0, 0, 0]}}
             b[f"track_{tag}_pod"] = {"position": {"0.0": [0, 0, 0]}}
+            b[f"track_{tag}_tread_a"] = {"scale": {"0.0": [1, 1, 1]}}
+            b[f"track_{tag}_tread_b"] = {"scale": {"0.0": [1, 1, 1]}}
+            for part in wheel_parts:
+                b[f"track_{tag}_{part}"] = {"rotation": {"0.0": [0, 0, 0]}}
+        for sfx in ("l", "r"):
+            b[f"side_leg_slide_{sfx}"] = {"position": {"0.0": [0, 0, 0]}}
+            b[f"side_leg_flip_{sfx}"] = {"rotation": {"0.0": [0, 0, 0]}}
+            b[f"side_leg_jack_{sfx}"] = {"position": {"0.0": [0, 0, 0]}}
+            b[f"side_leg_pad_{sfx}"] = {"rotation": {"0.0": [0, 0, 0]}}
 
     set_stowed_defaults(idle_bones)
     idle_bones["chassis"] = {
         "position": {"0.0": [0, 0, 0], "1.2": [0, -0.18, 0], "2.4": [0, 0, 0]}
     }
+    for tag in ("fl", "fr", "rl", "rr"):
+        idle_bones[f"track_{tag}_arm"] = {
+            "position": {"0.0": [0, 0, 0], "1.2": [0, 0.18, 0], "2.4": [0, 0, 0]}
+        }
     idle_bones["antenna_tall"] = {
         "rotation": {"0.0": [0, 0, 0], "0.8": [-1.8, 0, 1.2], "1.6": [1.4, 0, -1.0], "2.4": [0, 0, 0]}
     }
@@ -1052,90 +1148,230 @@ def _track_deploy_keys() -> Tuple[Dict, Dict, Dict, Dict]:
         "rotation": {"0.0": [0, 0, 0], "0.9": [1.2, 0, -1.4], "1.7": [-1.0, 0, 1.1], "2.4": [0, 0, 0]}
     }
 
-    # --- DEPLOY (0.0 -> 1.5s) ---
-    # Stage 1 (0.0 - 0.6s): 4 track pods extend hydraulic beams & swing outward ±36° & slide along dovetail rail
-    # Stage 2 (0.6 - 1.0s): chassis lowers -3.0 px, track arms counter-lift +3.0 px (tracks pinned at Y=0), belly anchor drops -8.5 px
-    # Stage 3 (0.8 - 1.5s): turret lifts +4.5 px, twin guns splay sideways/back, bustles open, 2-stage siege cannon extends & elevates 32°
+    # --- DEPLOY (0.00 -> 2.00s = 40 ticks, 5 beats, exact Y_min = 0.00 px ground lock throughout) ---
+    # Beat 1 (0.00 - 0.24s): Hydraulic brake dip (-0.40 px) & antenna forward whip
+    # Beat 2 (0.24 - 0.85s): Arms extend X -> yaw ±36° -> pods slide + wheels counter-roll ±95° -> -0.35 px lock thud
+    # Beat 3 (0.85 - 1.30s): Hull slams to -3.45 px -> settles -3.00 px; belly anchor slams to Y=0.00 px at t=1.20s
+    # Beat 4 (1.15 - 1.65s): Turret lifts +4.75 -> +4.50 px; twin guns L-splay; rear bustles open + glow on
+    # Beat 5 (1.38 - 2.00s): 2-stage siege cannon slides out (-0.25 px lock thud at 1.88s), elevates -32°, charge flash
     deploy_bones["chassis"] = {
-        "position": {"0.0": [0, 0, 0], "0.6": [0, 0, 0], "1.0": _eased([0, CHASSIS_DROP_Y, 0]), "1.5": [0, CHASSIS_DROP_Y, 0]}
+        "position": {
+            "0.0": [0, 0, 0],
+            "0.1": _eased([0, -0.4, 0], "easeOutQuad"),
+            "0.24": _eased([0, 0, 0], "easeInOutSine"),
+            "0.78": [0, 0, 0],
+            "0.85": _eased([0, -0.35, 0], "easeOutQuad"),
+            "0.9": [0, -0.35, 0],
+            "1.2": _eased([0, -3.45, 0], "easeInCubic"),
+            "1.3": _eased([0, CHASSIS_DROP_Y, 0], "easeOutQuad"),
+            "1.82": [0, CHASSIS_DROP_Y, 0],
+            "1.88": _eased([0, -3.25, 0], "easeOutQuad"),
+            "1.98": _eased([0, CHASSIS_DROP_Y, 0], "easeOutQuad"),
+            "2.0": [0, CHASSIS_DROP_Y, 0],
+        }
     }
+    # Belly anchor pad bottom starts at 11.5 px; chassis + anchor_pad == -11.5 px continuously from t=1.20s onward!
     deploy_bones["belly_anchor_pad"] = {
-        "position": {"0.0": [0, 0, 0], "0.6": [0, 0, 0], "1.0": _eased([0, BELLY_ANCHOR_DROP_Y, 0], "easeInCubic"), "1.5": [0, BELLY_ANCHOR_DROP_Y, 0]}
+        "position": {
+            "0.0": [0, 0, 0],
+            "0.9": [0, 0, 0],
+            "1.2": _eased([0, -8.05, 0], "easeInCubic"),
+            "1.3": _eased([0, BELLY_ANCHOR_DROP_Y, 0], "easeOutQuad"),
+            "1.82": [0, BELLY_ANCHOR_DROP_Y, 0],
+            "1.88": _eased([0, -8.25, 0], "easeOutQuad"),
+            "1.98": _eased([0, BELLY_ANCHOR_DROP_Y, 0], "easeOutQuad"),
+            "2.0": [0, BELLY_ANCHOR_DROP_Y, 0],
+        }
     }
     deploy_bones["turret_lift"] = {
-        "position": {"0.0": [0, 0, 0], "0.8": [0, 0, 0], "1.25": _eased([0, TURRET_LIFT_Y, 0]), "1.5": [0, TURRET_LIFT_Y, 0]}
+        "position": {
+            "0.0": [0, 0, 0],
+            "1.15": [0, 0, 0],
+            "1.5": _eased([0, 4.75, 0], "easeOutCubic"),
+            "1.6": _eased([0, TURRET_LIFT_Y, 0], "easeOutQuad"),
+            "2.0": [0, TURRET_LIFT_Y, 0],
+        }
     }
     deploy_bones["turret_vent_core"] = {
-        "scale": {"0.0": [0, 0, 0], "0.82": [0, 0, 0], "0.88": [1, 1, 1], "1.5": [1, 1, 1]}
+        "scale": {"0.0": [0, 0, 0], "1.24": [0, 0, 0], "1.3": [1, 1, 1], "2.0": [1, 1, 1]}
     }
-    deploy_bones["turret_vent_core_pulse"] = {"scale": {"0.0": [0, 0, 0], "1.5": [0, 0, 0]}}
+    deploy_bones["turret_vent_core_pulse"] = {
+        "scale": {"0.0": [0, 0, 0], "1.8": [0, 0, 0], "1.86": [1, 1, 1], "1.94": [1, 1, 1], "2.0": [0, 0, 0]}
+    }
     deploy_bones["rear_bustle_l"] = {
-        "position": {"0.0": [0, 0, 0], "0.8": [0, 0, 0], "1.4": _eased([2.2, 0, 10.5]), "1.5": [2.2, 0, 10.5]},
-        "rotation": {"0.0": [0, 0, 0], "0.8": [0, 0, 0], "1.4": _eased([0, 14.0, 0]), "1.5": [0, 14.0, 0]},
+        "position": {"0.0": [0, 0, 0], "1.25": [0, 0, 0], "1.65": _eased([2.2, 0, 10.5], "easeOutCubic"), "2.0": [2.2, 0, 10.5]},
+        "rotation": {"0.0": [0, 0, 0], "1.25": [0, 0, 0], "1.65": _eased([0, 14.0, 0], "easeOutCubic"), "2.0": [0, 14.0, 0]},
     }
     deploy_bones["rear_bustle_r"] = {
-        "position": {"0.0": [0, 0, 0], "0.8": [0, 0, 0], "1.4": _eased([-2.2, 0, 10.5]), "1.5": [-2.2, 0, 10.5]},
-        "rotation": {"0.0": [0, 0, 0], "0.8": [0, 0, 0], "1.4": _eased([0, -14.0, 0]), "1.5": [0, -14.0, 0]},
+        "position": {"0.0": [0, 0, 0], "1.25": [0, 0, 0], "1.65": _eased([-2.2, 0, 10.5], "easeOutCubic"), "2.0": [-2.2, 0, 10.5]},
+        "rotation": {"0.0": [0, 0, 0], "1.25": [0, 0, 0], "1.65": _eased([0, -14.0, 0], "easeOutCubic"), "2.0": [0, -14.0, 0]},
     }
-    deploy_bones["rear_bustle_l_glow"] = {"scale": {"0.0": [0, 0, 0], "0.92": [0, 0, 0], "1.0": [1, 1, 1], "1.5": [1, 1, 1]}}
-    deploy_bones["rear_bustle_r_glow"] = {"scale": {"0.0": [0, 0, 0], "0.92": [0, 0, 0], "1.0": [1, 1, 1], "1.5": [1, 1, 1]}}
+    deploy_bones["rear_bustle_l_glow"] = {"scale": {"0.0": [0, 0, 0], "1.34": [0, 0, 0], "1.42": [1, 1, 1], "2.0": [1, 1, 1]}}
+    deploy_bones["rear_bustle_r_glow"] = {"scale": {"0.0": [0, 0, 0], "1.34": [0, 0, 0], "1.42": [1, 1, 1], "2.0": [1, 1, 1]}}
+    # L-shaped 2-phase splay: first slide sideways to clear mantlet cheeks, then slide rearward
     deploy_bones["twin_gun_slide_l"] = {
-        "position": {"0.0": [0, 0, 0], "0.8": [0, 0, 0], "1.2": _eased([11.8, 0, 18.0]), "1.5": [11.8, 0, 18.0]}
+        "position": {
+            "0.0": [0, 0, 0],
+            "1.18": [0, 0, 0],
+            "1.38": _eased([11.8, 0, 0], "easeOutCubic"),
+            "1.58": _eased([11.8, 0, 18.0], "easeInOutSine"),
+            "2.0": [11.8, 0, 18.0],
+        }
     }
     deploy_bones["twin_gun_slide_r"] = {
-        "position": {"0.0": [0, 0, 0], "0.8": [0, 0, 0], "1.2": _eased([-11.8, 0, 18.0]), "1.5": [-11.8, 0, 18.0]}
+        "position": {
+            "0.0": [0, 0, 0],
+            "1.18": [0, 0, 0],
+            "1.38": _eased([-11.8, 0, 0], "easeOutCubic"),
+            "1.58": _eased([-11.8, 0, 18.0], "easeInOutSine"),
+            "2.0": [-11.8, 0, 18.0],
+        }
     }
     deploy_bones["siege_cannon_extend"] = {
-        "scale": {"0.0": [0, 0, 0], "0.95": [0, 0, 0], "1.0": [1, 1, 1], "1.5": [1, 1, 1]},
-        "position": {"0.0": [0, 0, 20.0], "0.98": [0, 0, 20.0], "1.32": _eased([0, 0, 0]), "1.5": [0, 0, 0]},
+        "scale": {"0.0": [0, 0, 0], "1.36": [0, 0, 0], "1.4": [1, 1, 1], "2.0": [1, 1, 1]},
+        "position": {"0.0": [0, 0, 20.0], "1.4": [0, 0, 20.0], "1.72": _eased([0, 0, 0], "easeOutCubic"), "2.0": [0, 0, 0]},
     }
     deploy_bones["siege_barrel_stage2"] = {
-        "position": {"0.0": [0, 0, 32.0], "1.10": [0, 0, 32.0], "1.42": _eased([0, 0, 0]), "1.5": [0, 0, 0]},
+        "position": {"0.0": [0, 0, 32.0], "1.56": [0, 0, 32.0], "1.86": _eased([0, 0, 0], "easeOutQuart"), "2.0": [0, 0, 0]},
     }
     deploy_bones["siege_cannon_mount_pitch"] = {
-        "rotation": {"0.0": [0, 0, 0], "1.08": [0, 0, 0], "1.5": _eased([-32.0, 0, 0])},
+        "rotation": {"0.0": [0, 0, 0], "1.52": [0, 0, 0], "2.0": _eased([-32.0, 0, 0], "easeInOutSine")},
     }
     deploy_bones["siege_energy_rails"] = {
-        "scale": {"0.0": [0, 0, 0], "1.12": [0, 0, 0], "1.18": [1, 1, 1], "1.5": [1, 1, 1]}
+        "scale": {"0.0": [0, 0, 0], "1.64": [0, 0, 0], "1.7": [1, 1, 1], "2.0": [1, 1, 1]}
     }
-    deploy_bones["siege_energy_rails_pulse"] = {"scale": {"0.0": [0, 0, 0], "1.5": [0, 0, 0]}}
-    deploy_bones["siege_muzzle_flash"] = {"scale": {"0.0": [0, 0, 0], "1.5": [0, 0, 0]}}
+    deploy_bones["siege_energy_rails_pulse"] = {
+        "scale": {"0.0": [0, 0, 0], "1.8": [0, 0, 0], "1.86": [1, 1, 1], "1.94": [1, 1, 1], "2.0": [0, 0, 0]}
+    }
+    deploy_bones["antenna_tall"] = {
+        "rotation": {
+            "0.0": [0, 0, 0],
+            "0.12": _eased([-8.0, 0, 1.5], "easeOutQuad"),
+            "0.26": _eased([2.0, 0, -0.8], "easeInOutSine"),
+            "0.4": _eased([0, 0, 0], "easeOutQuad"),
+            "0.9": [0, 0, 0],
+            "1.22": _eased([-11.0, 0, 2.2], "easeOutQuad"),
+            "1.38": _eased([5.0, 0, -1.5], "easeInOutSine"),
+            "1.56": _eased([0, 0, 0], "easeOutQuad"),
+            "1.82": [0, 0, 0],
+            "1.9": _eased([-5.5, 0, 1.0], "easeOutQuad"),
+            "2.0": _eased([0, 0, 0], "easeOutQuad"),
+        }
+    }
+    deploy_bones["antenna_short"] = {
+        "rotation": {
+            "0.0": [0, 0, 0],
+            "0.12": _eased([-6.0, 0, -1.2], "easeOutQuad"),
+            "0.26": _eased([1.5, 0, 0.6], "easeInOutSine"),
+            "0.4": _eased([0, 0, 0], "easeOutQuad"),
+            "0.9": [0, 0, 0],
+            "1.22": _eased([-8.5, 0, -1.8], "easeOutQuad"),
+            "1.38": _eased([3.8, 0, 1.2], "easeInOutSine"),
+            "1.56": _eased([0, 0, 0], "easeOutQuad"),
+            "1.82": [0, 0, 0],
+            "1.9": _eased([-4.0, 0, -0.8], "easeOutQuad"),
+            "2.0": _eased([0, 0, 0], "easeOutQuad"),
+        }
+    }
 
-    # Track swing angles (verified against GeckoLib 4 bytecode: ry < 0 swings -Z toward +X left!)
-    track_cfg = [
-        ("fl",  FRONT_ARM_EXT_X, -TRACK_SWING_DEG, FRONT_POD_SLIDE_Z),
-        ("fr", -FRONT_ARM_EXT_X,  TRACK_SWING_DEG, FRONT_POD_SLIDE_Z),
-        ("rl",  REAR_ARM_EXT_X,   TRACK_SWING_DEG, REAR_POD_SLIDE_Z),
-        ("rr", -REAR_ARM_EXT_X,  -TRACK_SWING_DEG, REAR_POD_SLIDE_Z),
-    ]
-    for tag, ax, ry, pz in track_cfg:
+    for tag, ax, ry, pz, roll_deg in track_cfg:
+        # Exact opposite Y of chassis at every timestamp & matching easing -> tracks pinned at Y=0.00 px!
         deploy_bones[f"track_{tag}_arm"] = {
             "position": {
                 "0.0": [0, 0, 0],
-                "0.25": _eased([ax, 0, 0]),
-                "0.6": [ax, 0, 0],
-                "1.0": _eased([ax, -CHASSIS_DROP_Y, 0]),
-                "1.5": [ax, -CHASSIS_DROP_Y, 0],
+                "0.1": _eased([0, 0.4, 0], "easeOutQuad"),
+                "0.24": _eased([0, 0, 0], "easeInOutSine"),
+                "0.52": _eased([ax, 0, 0], "easeOutCubic"),
+                "0.78": [ax, 0, 0],
+                "0.85": _eased([ax, 0.35, 0], "easeOutQuad"),
+                "0.9": [ax, 0.35, 0],
+                "1.2": _eased([ax, 3.45, 0], "easeInCubic"),
+                "1.3": _eased([ax, -CHASSIS_DROP_Y, 0], "easeOutQuad"),
+                "1.82": [ax, -CHASSIS_DROP_Y, 0],
+                "1.88": _eased([ax, 3.25, 0], "easeOutQuad"),
+                "1.98": _eased([ax, -CHASSIS_DROP_Y, 0], "easeOutQuad"),
+                "2.0": [ax, -CHASSIS_DROP_Y, 0],
             }
         }
         deploy_bones[f"track_{tag}_yaw"] = {
             "rotation": {
                 "0.0": [0, 0, 0],
-                "0.12": [0, 0, 0],
-                "0.6": _eased([0, ry, 0]),
-                "1.5": [0, ry, 0],
+                "0.4": [0, 0, 0],
+                "0.85": _eased([0, ry, 0], "easeInOutCubic"),
+                "2.0": [0, ry, 0],
             }
         }
         deploy_bones[f"track_{tag}_pod"] = {
             "position": {
                 "0.0": [0, 0, 0],
-                "0.18": [0, 0, 0],
-                "0.6": _eased([0, 0, pz]),
-                "1.5": [0, 0, pz],
+                "0.45": [0, 0, 0],
+                "0.85": _eased([0, 0, pz], "easeOutQuart"),
+                "2.0": [0, 0, pz],
+            }
+        }
+        deploy_bones[f"track_{tag}_tread_a"] = {"scale": {"0.0": [1, 1, 1], "2.0": [1, 1, 1]}}
+        deploy_bones[f"track_{tag}_tread_b"] = {"scale": {"0.0": [1, 1, 1], "2.0": [1, 1, 1]}}
+        for part in wheel_parts:
+            deploy_bones[f"track_{tag}_{part}"] = {
+                "rotation": {
+                    "0.0": [0, 0, 0],
+                    "0.45": [0, 0, 0],
+                    "0.85": _eased([roll_deg, 0, 0], "easeOutQuart"),
+                    "2.0": [roll_deg, 0, 0],
+                }
+            }
+
+    # Built-in mid-hull side sponson ~282° flip-over stabilizer legs (Deploy):
+    #   0.14 -> 0.42s: slide girder out +16.0 px to clear hull & turret
+    #   0.36 -> 0.94s: flip entire sponson outward 0° -> 282° cleanly over the top
+    #   0.90 -> 1.18s: retract connecting girder back inward (+16.0 -> +3.8 px) so leg docks FLUSH against hull!
+    #   0.98 -> 1.20s: thrust hydraulic jack & counter-level clawed hazard spade onto EXACT Y=0.00 px!
+    cos_12 = math.cos(math.radians(SIDE_LEG_FLIP_DEG - 270.0))
+    jack_x_slam = SIDE_LEG_JACK_EXT_X + 0.45 / cos_12   # absorbs -0.45 px chassis slam at t=1.20s -> Y=0.00 px!
+    jack_x_thud = SIDE_LEG_JACK_EXT_X + 0.25 / cos_12   # absorbs -0.25 px cannon lock thud at t=1.88s -> Y=0.00 px!
+    for is_left in (True, False):
+        sx = 1.0 if is_left else -1.0
+        sfx = "l" if is_left else "r"
+        deploy_bones[f"side_leg_slide_{sfx}"] = {
+            "position": {
+                "0.0": [0, 0, 0],
+                "0.14": [0, 0, 0],
+                "0.42": _eased([sx * SIDE_LEG_SLIDE_CLEAR_X, 0, 0], "easeOutCubic"),
+                "0.9": [sx * SIDE_LEG_SLIDE_CLEAR_X, 0, 0],
+                "1.18": _eased([sx * SIDE_LEG_SLIDE_LOCKED_X, 0, 0], "easeInOutCubic"),
+                "2.0": [sx * SIDE_LEG_SLIDE_LOCKED_X, 0, 0],
+            }
+        }
+        deploy_bones[f"side_leg_flip_{sfx}"] = {
+            "rotation": {
+                "0.0": [0, 0, 0],
+                "0.36": [0, 0, 0],
+                "0.94": _eased([0, 0, sx * SIDE_LEG_FLIP_DEG], "easeInOutCubic"),
+                "2.0": [0, 0, sx * SIDE_LEG_FLIP_DEG],
+            }
+        }
+        deploy_bones[f"side_leg_jack_{sfx}"] = {
+            "position": {
+                "0.0": [0, 0, 0],
+                "0.98": [0, 0, 0],
+                "1.2": _eased([sx * jack_x_slam, SIDE_LEG_JACK_EXT_Y, 0], "easeInCubic"),
+                "1.3": _eased([sx * SIDE_LEG_JACK_EXT_X, SIDE_LEG_JACK_EXT_Y, 0], "easeOutQuad"),
+                "1.82": [sx * SIDE_LEG_JACK_EXT_X, SIDE_LEG_JACK_EXT_Y, 0],
+                "1.88": _eased([sx * jack_x_thud, SIDE_LEG_JACK_EXT_Y, 0], "easeOutQuad"),
+                "1.98": _eased([sx * SIDE_LEG_JACK_EXT_X, SIDE_LEG_JACK_EXT_Y, 0], "easeOutQuad"),
+                "2.0": [sx * SIDE_LEG_JACK_EXT_X, SIDE_LEG_JACK_EXT_Y, 0],
+            }
+        }
+        deploy_bones[f"side_leg_pad_{sfx}"] = {
+            "rotation": {
+                "0.0": [0, 0, 0],
+                "0.98": [0, 0, 0],
+                "1.18": _eased([0, 0, sx * SIDE_LEG_PAD_COUNTER_Z], "easeOutCubic"),
+                "2.0": [0, 0, sx * SIDE_LEG_PAD_COUNTER_Z],
             }
         }
 
-    # --- SIEGE IDLE (locked deployed pose + subtle antenna/bustle sway) ---
+    # --- SIEGE IDLE (locked final deploy pose at t=2.0 + subtle antenna sway) ---
     for bname, channels in deploy_bones.items():
         siege_idle_bones[bname] = {}
         for ch, kf in channels.items():
@@ -1149,16 +1385,180 @@ def _track_deploy_keys() -> Tuple[Dict, Dict, Dict, Dict]:
         "rotation": {"0.0": [0, 0, 0], "1.0": [1.5, 0, -1.8], "1.8": [-1.2, 0, 1.2], "2.4": [0, 0, 0]}
     }
 
-    # --- UNDEPLOY (exact time-reversed 1.5s deploy) ---
-    for bname, channels in deploy_bones.items():
-        undeploy_bones[bname] = {}
-        for ch, kf in channels.items():
-            rev_kf: Dict[str, object] = {}
-            for ts, val in kf.items():
-                nt = round(1.5 - float(ts), 2)
-                raw_vec = val["vector"] if isinstance(val, dict) else val
-                rev_kf[f"{nt:g}" if "." in f"{nt:g}" else f"{nt:.1f}"] = list(raw_vec)
-            undeploy_bones[bname][ch] = dict(sorted(rev_kf.items(), key=lambda kv: float(kv[0])))
+    # --- ASYMMETRIC UNDEPLOY (0.00 -> 1.60s = 32 ticks, hold_on_last_frame, gun-first -> tracks-last) ---
+    undeploy_bones["chassis"] = {
+        "position": {
+            "0.0": [0, CHASSIS_DROP_Y, 0],
+            "0.7": [0, CHASSIS_DROP_Y, 0],
+            "1.05": _eased([0, 0, 0], "easeInOutCubic"),
+            "1.6": [0, 0, 0],
+        }
+    }
+    undeploy_bones["belly_anchor_pad"] = {
+        "position": {
+            "0.0": [0, BELLY_ANCHOR_DROP_Y, 0],
+            "0.68": [0, BELLY_ANCHOR_DROP_Y, 0],
+            "0.98": _eased([0, 0, 0], "easeOutCubic"),
+            "1.6": [0, 0, 0],
+        }
+    }
+    undeploy_bones["turret_lift"] = {
+        "position": {
+            "0.0": [0, TURRET_LIFT_Y, 0],
+            "0.42": [0, TURRET_LIFT_Y, 0],
+            "0.78": _eased([0, -0.15, 0], "easeInCubic"),
+            "0.84": _eased([0, 0, 0], "easeOutQuad"),
+            "1.6": [0, 0, 0],
+        }
+    }
+    undeploy_bones["turret_vent_core"] = {
+        "scale": {"0.0": [1, 1, 1], "0.66": [1, 1, 1], "0.72": [0, 0, 0], "1.6": [0, 0, 0]}
+    }
+    undeploy_bones["turret_vent_core_pulse"] = {"scale": {"0.0": [0, 0, 0], "1.6": [0, 0, 0]}}
+    undeploy_bones["rear_bustle_l"] = {
+        "position": {"0.0": [2.2, 0, 10.5], "0.38": [2.2, 0, 10.5], "0.76": _eased([0, 0, 0], "easeInOutCubic"), "1.6": [0, 0, 0]},
+        "rotation": {"0.0": [0, 14.0, 0], "0.38": [0, 14.0, 0], "0.76": _eased([0, 0, 0], "easeInOutCubic"), "1.6": [0, 0, 0]},
+    }
+    undeploy_bones["rear_bustle_r"] = {
+        "position": {"0.0": [-2.2, 0, 10.5], "0.38": [-2.2, 0, 10.5], "0.76": _eased([0, 0, 0], "easeInOutCubic"), "1.6": [0, 0, 0]},
+        "rotation": {"0.0": [0, -14.0, 0], "0.38": [0, -14.0, 0], "0.76": _eased([0, 0, 0], "easeInOutCubic"), "1.6": [0, 0, 0]},
+    }
+    undeploy_bones["rear_bustle_l_glow"] = {"scale": {"0.0": [1, 1, 1], "0.52": [1, 1, 1], "0.58": [0, 0, 0], "1.6": [0, 0, 0]}}
+    undeploy_bones["rear_bustle_r_glow"] = {"scale": {"0.0": [1, 1, 1], "0.52": [1, 1, 1], "0.58": [0, 0, 0], "1.6": [0, 0, 0]}}
+    # Reverse L-shape: slide forward first, then slide inward to stowed cradle
+    undeploy_bones["twin_gun_slide_l"] = {
+        "position": {
+            "0.0": [11.8, 0, 18.0],
+            "0.36": [11.8, 0, 18.0],
+            "0.56": _eased([11.8, 0, 0], "easeOutCubic"),
+            "0.76": _eased([0, 0, 0], "easeInOutSine"),
+            "1.6": [0, 0, 0],
+        }
+    }
+    undeploy_bones["twin_gun_slide_r"] = {
+        "position": {
+            "0.0": [-11.8, 0, 18.0],
+            "0.36": [-11.8, 0, 18.0],
+            "0.56": _eased([-11.8, 0, 0], "easeOutCubic"),
+            "0.76": _eased([0, 0, 0], "easeInOutSine"),
+            "1.6": [0, 0, 0],
+        }
+    }
+    undeploy_bones["siege_cannon_extend"] = {
+        "scale": {"0.0": [1, 1, 1], "0.42": [1, 1, 1], "0.46": [0, 0, 0], "1.6": [0, 0, 0]},
+        "position": {"0.0": [0, 0, 0], "0.14": [0, 0, 0], "0.42": _eased([0, 0, 20.0], "easeInCubic"), "1.6": [0, 0, 20.0]},
+    }
+    undeploy_bones["siege_barrel_stage2"] = {
+        "position": {"0.0": [0, 0, 0], "0.24": _eased([0, 0, 32.0], "easeInCubic"), "1.6": [0, 0, 32.0]},
+    }
+    undeploy_bones["siege_cannon_mount_pitch"] = {
+        "rotation": {"0.0": [-32.0, 0, 0], "0.38": _eased([0, 0, 0], "easeInOutSine"), "1.6": [0, 0, 0]},
+    }
+    undeploy_bones["siege_energy_rails"] = {
+        "scale": {"0.0": [1, 1, 1], "0.08": [0, 0, 0], "1.6": [0, 0, 0]}
+    }
+    undeploy_bones["siege_energy_rails_pulse"] = {"scale": {"0.0": [0, 0, 0], "1.6": [0, 0, 0]}}
+    undeploy_bones["antenna_tall"] = {
+        "rotation": {
+            "0.0": [0, 0, 0],
+            "0.78": [0, 0, 0],
+            "0.86": _eased([-4.5, 0, 1.0], "easeOutQuad"),
+            "1.05": _eased([3.5, 0, -1.0], "easeInOutSine"),
+            "1.35": _eased([-2.0, 0, 0.5], "easeInOutSine"),
+            "1.6": _eased([0, 0, 0], "easeOutQuad"),
+        }
+    }
+    undeploy_bones["antenna_short"] = {
+        "rotation": {
+            "0.0": [0, 0, 0],
+            "0.78": [0, 0, 0],
+            "0.86": _eased([-3.2, 0, -0.8], "easeOutQuad"),
+            "1.05": _eased([2.5, 0, 0.8], "easeInOutSine"),
+            "1.35": _eased([-1.5, 0, -0.4], "easeInOutSine"),
+            "1.6": _eased([0, 0, 0], "easeOutQuad"),
+        }
+    }
+
+    for tag, ax, ry, pz, roll_deg in track_cfg:
+        undeploy_bones[f"track_{tag}_arm"] = {
+            "position": {
+                "0.0": [ax, -CHASSIS_DROP_Y, 0],
+                "0.7": [ax, -CHASSIS_DROP_Y, 0],
+                "1.05": _eased([ax, 0, 0], "easeInOutCubic"),
+                "1.28": [ax, 0, 0],
+                "1.6": _eased([0, 0, 0], "easeInOutCubic"),
+            }
+        }
+        undeploy_bones[f"track_{tag}_yaw"] = {
+            "rotation": {
+                "0.0": [0, ry, 0],
+                "1.0": [0, ry, 0],
+                "1.36": _eased([0, 0, 0], "easeInOutCubic"),
+                "1.6": [0, 0, 0],
+            }
+        }
+        undeploy_bones[f"track_{tag}_pod"] = {
+            "position": {
+                "0.0": [0, 0, pz],
+                "0.95": [0, 0, pz],
+                "1.3": _eased([0, 0, 0], "easeInOutCubic"),
+                "1.6": [0, 0, 0],
+            }
+        }
+        undeploy_bones[f"track_{tag}_tread_a"] = {"scale": {"0.0": [1, 1, 1], "1.6": [1, 1, 1]}}
+        undeploy_bones[f"track_{tag}_tread_b"] = {"scale": {"0.0": [1, 1, 1], "1.6": [1, 1, 1]}}
+        for part in wheel_parts:
+            undeploy_bones[f"track_{tag}_{part}"] = {
+                "rotation": {
+                    "0.0": [roll_deg, 0, 0],
+                    "0.95": [roll_deg, 0, 0],
+                    "1.3": _eased([0, 0, 0], "easeInOutCubic"),
+                    "1.6": [0, 0, 0],
+                }
+            }
+
+    # Built-in side sponson legs reverse undeploy (0.00 -> 1.60s):
+    #   0.46 -> 0.70s: retract hydraulic footpad & jack back inside leg body
+    #   0.62 -> 0.84s: push slide girder outward (+3.8 -> +16.0 px) to clear hull before un-flipping
+    #   0.82 -> 1.32s: reverse-flip sponson 282° -> 0° cleanly over top
+    #   1.28 -> 1.56s: retract slide girder (+16.0 -> 0.0 px) snapping flush back into 6.00 b Tank Mode!
+    for is_left in (True, False):
+        sx = 1.0 if is_left else -1.0
+        sfx = "l" if is_left else "r"
+        undeploy_bones[f"side_leg_jack_{sfx}"] = {
+            "position": {
+                "0.0": [sx * SIDE_LEG_JACK_EXT_X, SIDE_LEG_JACK_EXT_Y, 0],
+                "0.46": [sx * SIDE_LEG_JACK_EXT_X, SIDE_LEG_JACK_EXT_Y, 0],
+                "0.7": _eased([0, 0, 0], "easeOutCubic"),
+                "1.6": [0, 0, 0],
+            }
+        }
+        undeploy_bones[f"side_leg_pad_{sfx}"] = {
+            "rotation": {
+                "0.0": [0, 0, sx * SIDE_LEG_PAD_COUNTER_Z],
+                "0.46": [0, 0, sx * SIDE_LEG_PAD_COUNTER_Z],
+                "0.68": _eased([0, 0, 0], "easeOutQuad"),
+                "1.6": [0, 0, 0],
+            }
+        }
+        undeploy_bones[f"side_leg_slide_{sfx}"] = {
+            "position": {
+                "0.0": [sx * SIDE_LEG_SLIDE_LOCKED_X, 0, 0],
+                "0.62": [sx * SIDE_LEG_SLIDE_LOCKED_X, 0, 0],
+                "0.84": _eased([sx * SIDE_LEG_SLIDE_CLEAR_X, 0, 0], "easeOutCubic"),
+                "1.28": [sx * SIDE_LEG_SLIDE_CLEAR_X, 0, 0],
+                "1.56": _eased([0, 0, 0], "easeInOutCubic"),
+                "1.6": [0, 0, 0],
+            }
+        }
+        undeploy_bones[f"side_leg_flip_{sfx}"] = {
+            "rotation": {
+                "0.0": [0, 0, sx * SIDE_LEG_FLIP_DEG],
+                "0.82": [0, 0, sx * SIDE_LEG_FLIP_DEG],
+                "1.32": _eased([0, 0, 0], "easeInOutCubic"),
+                "1.6": [0, 0, 0],
+            }
+        }
 
     return idle_bones, deploy_bones, siege_idle_bones, undeploy_bones
 
@@ -1204,6 +1604,12 @@ def build_animations() -> Dict:
             }
         }
 
+    for sfx in ("l", "r"):
+        move_bones[f"side_leg_slide_{sfx}"] = {"position": {"0.0": [0, 0, 0]}}
+        move_bones[f"side_leg_flip_{sfx}"] = {"rotation": {"0.0": [0, 0, 0]}}
+        move_bones[f"side_leg_jack_{sfx}"] = {"position": {"0.0": [0, 0, 0]}}
+        move_bones[f"side_leg_pad_{sfx}"] = {"rotation": {"0.0": [0, 0, 0]}}
+
     return {
         "format_version": "1.8.0",
         "animations": {
@@ -1219,7 +1625,7 @@ def build_animations() -> Dict:
             },
             "animation.main_battle_tank.deploy": {
                 "loop": "hold_on_last_frame",
-                "animation_length": 1.5,
+                "animation_length": 2.0,
                 "bones": deploy_bones,
             },
             "animation.main_battle_tank.siege_idle": {
@@ -1228,8 +1634,8 @@ def build_animations() -> Dict:
                 "bones": siege_idle_bones,
             },
             "animation.main_battle_tank.undeploy": {
-                "loop": False,
-                "animation_length": 1.5,
+                "loop": "hold_on_last_frame",
+                "animation_length": 1.6,
                 "bones": undeploy_bones,
             },
             "animation.main_battle_tank.fire_twin_left": {
@@ -1258,13 +1664,6 @@ def build_animations() -> Dict:
                 "bones": {
                     "siege_barrel_recoil": {
                         "position": {"0.0": [0, 0, 0], "0.06": [0, 0, 16.5], "0.85": _eased([0, 0, 0], "easeOutCubic")}
-                    },
-                    "siege_muzzle_flash": {
-                        "scale": {
-                            "0.0": {"vector": [1.15, 1.15, 1.15], "easing": "step"},
-                            "0.08": {"vector": [1.35, 1.35, 1.0], "easing": "step"},
-                            "0.13": {"vector": [0, 0, 0], "easing": "step"},
-                        }
                     },
                     "siege_energy_rails_pulse": {
                         "scale": {
@@ -1306,6 +1705,13 @@ def generate_main_battle_tank_model() -> None:
     model.add_bone("root", [0.0, 0.0, 0.0])
     model.add_bone("chassis", [0.0, 22.0, 0.0], parent="root")
     model.add_bone("hull_armor", [0.0, 22.0, 0.0], parent="chassis")
+    for is_left in (True, False):
+        sx = 1.0 if is_left else -1.0
+        sfx = "l" if is_left else "r"
+        model.add_bone(f"side_leg_slide_{sfx}", [sx * 24.0, SIDE_LEG_PIVOT_Y, 0.0], parent="hull_armor")
+        model.add_bone(f"side_leg_flip_{sfx}", [sx * SIDE_LEG_PIVOT_X, SIDE_LEG_PIVOT_Y, 0.0], parent=f"side_leg_slide_{sfx}")
+        model.add_bone(f"side_leg_jack_{sfx}", [sx * 27.6, 16.0, 0.0], parent=f"side_leg_flip_{sfx}")
+        model.add_bone(f"side_leg_pad_{sfx}", [sx * 24.0, 19.2, 0.0], parent=f"side_leg_jack_{sfx}")
     model.add_bone("belly_anchor_housing", [0.0, 12.0, -45.5], parent="chassis")
     model.add_bone("belly_anchor_pad", [0.0, 11.5, -45.5], parent="belly_anchor_housing")
 
@@ -1357,7 +1763,6 @@ def generate_main_battle_tank_model() -> None:
     model.add_bone("siege_barrel_recoil", [0.0, 52.0, -36.0], parent="siege_barrel_stage2")
     model.add_bone("siege_energy_rails", [0.0, 52.0, -52.0], parent="siege_barrel_recoil")
     model.add_bone("siege_energy_rails_pulse", [0.0, 52.0, -52.0], parent="siege_barrel_recoil")
-    model.add_bone("siege_muzzle_flash", [0.0, 52.0, -70.0], parent="siege_barrel_recoil")
 
     # Populate cubes
     build_hull(model)

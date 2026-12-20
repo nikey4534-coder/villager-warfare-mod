@@ -24,6 +24,11 @@ public final class ModNetwork {
                 S2CArtilleryBeaconPayload.STREAM_CODEC,
                 S2CArtilleryBeaconPayload::handleClient
         );
+        registrar.playToClient(
+                S2CExplosionVfxPayload.TYPE,
+                S2CExplosionVfxPayload.STREAM_CODEC,
+                S2CExplosionVfxPayload::handleClient
+        );
         registrar.playToServer(
                 C2SReloadWeaponPayload.TYPE,
                 C2SReloadWeaponPayload.STREAM_CODEC,
@@ -43,6 +48,21 @@ public final class ModNetwork {
                 C2SOpenMechModPayload.TYPE,
                 C2SOpenMechModPayload.STREAM_CODEC,
                 C2SOpenMechModPayload::handleServer
+        );
+        registrar.playToServer(
+                C2SShieldBashPayload.TYPE,
+                C2SShieldBashPayload.STREAM_CODEC,
+                C2SShieldBashPayload::handleServer
+        );
+        registrar.playToServer(
+                C2STankControlPayload.TYPE,
+                C2STankControlPayload.STREAM_CODEC,
+                C2STankControlPayload::handleServer
+        );
+        registrar.playToServer(
+                C2SVehicleDeployTogglePayload.TYPE,
+                C2SVehicleDeployTogglePayload.STREAM_CODEC,
+                C2SVehicleDeployTogglePayload::handleServer
         );
         VillagerWarfareMod.LOGGER.debug("Registered Villager Warfare network payloads (protocol {}).", PROTOCOL_VERSION);
     }

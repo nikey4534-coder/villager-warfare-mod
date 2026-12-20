@@ -11,6 +11,7 @@ import com.villagerwarfare.combat.UnitTag;
 import com.villagerwarfare.combat.UnitTagHelper;
 import com.villagerwarfare.entity.common.Faction;
 import com.villagerwarfare.entity.common.IFactionUnit;
+import com.villagerwarfare.entity.common.SquadOrderMode;
 import com.villagerwarfare.entity.projectile.BaseShellEntity;
 import com.villagerwarfare.entity.projectile.GuidedMissileEntity;
 import com.villagerwarfare.entity.projectile.ShellStats;
@@ -285,16 +286,24 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
+        this.goalSelector.addGoal(1, new MechSquadOrderGoal(this, MechSquadOrderGoal.PriorityBand.MOVE_TO));
         this.goalSelector.addGoal(2, new HeavyMechCombatGoal(this));
+        this.goalSelector.addGoal(3, new MechSquadOrderGoal(this, MechSquadOrderGoal.PriorityBand.FOLLOW));
         this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 0.78D) {
             @Override
             public boolean canUse() {
-                return !HeavyMechEntity.this.isUnderModification() && super.canUse();
+                return !HeavyMechEntity.this.isUnderModification()
+                        && HeavyMechEntity.this.getTarget() == null
+                        && HeavyMechEntity.this.getSquadOrderMode() == SquadOrderMode.NONE
+                        && super.canUse();
             }
 
             @Override
             public boolean canContinueToUse() {
-                return !HeavyMechEntity.this.isUnderModification() && super.canContinueToUse();
+                return !HeavyMechEntity.this.isUnderModification()
+                        && HeavyMechEntity.this.getTarget() == null
+                        && HeavyMechEntity.this.getSquadOrderMode() == SquadOrderMode.NONE
+                        && super.canContinueToUse();
             }
         });
         this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 10.0F));
@@ -892,7 +901,8 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
 
         HeavyMechCombatGoal(HeavyMechEntity mech) {
             this.mech = mech;
-            this.setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+            // Claim Flag.LOOK only so fire control runs concurrently with MechSquadOrderGoal (Flag.MOVE)
+            this.setFlags(EnumSet.of(Flag.LOOK));
         }
 
         @Override
@@ -907,7 +917,8 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             if (this.mech.isMissileLaunchingPhase()) {
                 return true;
             }
-            if (this.mech.isMissileReady()
+            if (!this.mech.hasActiveMoveOrder()
+                    && this.mech.isMissileReady()
                     && this.mech.level() instanceof ServerLevel serverLevel
                     && this.mech.tickCount % 10 == 0
                     && this.mech.hasMissileOverheadClearance(serverLevel)) {
@@ -939,7 +950,9 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
 
         @Override
         public void stop() {
-            this.mech.getNavigation().stop();
+            if (!this.mech.hasActiveMoveOrder()) {
+                this.mech.getNavigation().stop();
+            }
             this.mech.clearCombatBodyLock();
             this.mech.rightArm.resetCombatState(this.mech.entityData);
             this.mech.leftArm.resetCombatState(this.mech.entityData);
@@ -987,25 +1000,41 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
                 }
             }
 
-            // 1. Shoulder Missile Salvo Lockout (if missile pod is mid-salvo)
+            boolean movingByOrder = this.mech.hasActiveMoveOrder();
+
+            // 1. Shoulder Missile Salvo Lockout (if missile pod is mid-salvo; abort stationary lockout on MOVE_TO)
             if (this.mech.isMissileLaunchingPhase()) {
-                this.mech.getNavigation().stop();
-                LivingEntity focus = hasPrimary ? primaryTarget : this.resolveSalvoFocusTarget(serverLevel);
-                if (focus != null) {
-                    CombatFacingGuard.turnBodyTowardTarget(this.mech, focus, 16.0F, 24.0F);
-                    this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
+                if (movingByOrder) {
+                    this.mech.beginMissileStowing(serverLevel, sh.salvoFiredCount > 0);
+                    sh.salvoRemaining = 0;
+                    sh.salvoFiredCount = 0;
+                    sh.committedSalvoTargetIds.clear();
                 } else {
-                    this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
+                    this.mech.getNavigation().stop();
+                    LivingEntity focus = hasPrimary ? primaryTarget : this.resolveSalvoFocusTarget(serverLevel);
+                    if (focus != null) {
+                        CombatFacingGuard.turnBodyTowardTarget(this.mech, focus, 16.0F, 24.0F);
+                        this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
+                    } else {
+                        this.mech.recordCombatBodyYaw(this.mech.yBodyRot);
+                    }
+                    this.mech.tickDualMeleeArms(serverLevel, hasPrimary ? primaryTarget : null, this.meleeState);
+                    this.mech.rightArm.resetCombatState(this.mech.entityData);
+                    this.mech.leftArm.resetCombatState(this.mech.entityData);
+                    this.tickMissileLifecycle(serverLevel, this.mech.getMissilePhase());
+                    return;
                 }
-                this.mech.tickDualMeleeArms(serverLevel, hasPrimary ? primaryTarget : null, this.meleeState);
-                this.mech.rightArm.resetCombatState(this.mech.entityData);
-                this.mech.leftArm.resetCombatState(this.mech.entityData);
-                this.tickMissileLifecycle(serverLevel, this.mech.getMissilePhase());
-                return;
             }
 
-            // 2. Adaptive Movement Strategy BEFORE body rotation so ForwardOnlyMechMoveControl owns path steering
-            if (hasPrimary) {
+            // 2. Adaptive Movement Strategy (skipped under MOVE_TO so MechSquadOrderGoal owns chassis steering)
+            if (movingByOrder) {
+                if (this.mech.isActivelySteeringAlongPath()) {
+                    this.mech.clearCombatBodyLock();
+                }
+                if (hasPrimary) {
+                    this.mech.getLookControl().setLookAt(primaryTarget, 24.0F, 24.0F);
+                }
+            } else if (hasPrimary) {
                 this.updateMovementStance(primaryTarget);
                 if (this.mech.isActivelySteeringAlongPath()) {
                     this.mech.clearCombatBodyLock();
@@ -1026,10 +1055,10 @@ public class HeavyMechEntity extends AbstractModularMechEntity {
             // 3. Independent Dual-Arm Melee Dispatch (enabled whenever at least one arm is non-ranged)
             this.mech.tickDualMeleeArms(serverLevel, hasPrimary ? primaryTarget : null, this.meleeState);
 
-            // 4. Shoulder Ordnance Selection & Execution
+            // 4. Shoulder Ordnance Selection & Execution (stationary missile pod waits until MOVE_TO completes)
             MechWeaponKind shoulderKind = this.mech.getShoulderWeapon();
             if (shoulderKind == MechWeaponKind.SHOULDER_MISSILE_POD) {
-                if (this.mech.isMissileReady() && sh.missileScanCooldown <= 0) {
+                if (!movingByOrder && this.mech.isMissileReady() && sh.missileScanCooldown <= 0) {
                     sh.missileScanCooldown = 4;
                     if (this.mech.hasMissileOverheadClearance(serverLevel)) {
                         List<LivingEntity> pool = this.mech.scanMissileTargetPool(serverLevel);

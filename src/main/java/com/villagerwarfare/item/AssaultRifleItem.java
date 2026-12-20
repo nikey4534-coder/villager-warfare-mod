@@ -36,7 +36,7 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * Player-usable Standard Assault Rifle (制式突击步枪):
- * Left-Click full-auto/tap hitscan at 500 RPM, 1.5 damage, 150-block range,
+ * Left-Click full-auto/tap hitscan at 500 RPM, 3.75 damage, 150-block range,
  * Right-Click precision ADS aim (0.7° ADS vs 14.0° wide hip-fire), 30/45-round modular magazine,
  * optic/suppressor/extended-mag attachment support, and 1.9s reload.
  */
